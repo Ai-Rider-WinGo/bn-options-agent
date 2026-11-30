@@ -279,13 +279,31 @@
     if (el.fieldOverlay) el.fieldOverlay.textContent = '';
   }
 
-  // 列头分位开关：Mark/IV 表头注入「V」，Delta 表头注入「Γ」；点击全局开/关
+  // 列头分位开关：只在「分位实际落点」的表头出现——宽屏在 Vega/Gamma 列头，窄屏在 Mark/IV/Delta 列头
   function ensureHeaderToggles(sec) {
     const items = [...sec.querySelectorAll('.header-item.market-table-column')];
+    if (!items.length) return;
+    const baseText = (item) => {
+      // 表头文本要排除我们自己注入的按钮字符，否则 'VegaV' 永远匹配不上 'Vega'
+      let s = '';
+      for (const n of item.childNodes) {
+        if (n.nodeType === 1 && n.classList && n.classList.contains('zz-hbtn')) continue;
+        s += n.textContent || '';
+      }
+      return s.replace(/\s+/g, ' ').trim();
+    };
+    const texts = items.map(baseText);
+    const N = Math.floor(texts.length / 2);
+    const vName = texts.indexOf('Vega') >= 0 ? 'Vega' : 'Mark/IV';
+    const gName = texts.indexOf('Gamma') >= 0 ? 'Gamma' : 'Delta';
     for (const item of items) {
-      const t = (item.textContent || '').replace(/\s+/g, ' ').trim();
-      if (t !== 'Mark/IV' && t !== 'Delta') continue;
-      const kind = t === 'Mark/IV' ? 'V' : 'G';
+      const t = baseText(item);
+      const kind = t === vName ? 'V' : t === gName ? 'G' : null;
+      if (!kind) {
+        // 非落点表头：清掉旧布局残留的按钮
+        for (const old of [...item.querySelectorAll('.zz-hbtn')]) old.remove();
+        continue;
+      }
       let btn = item.querySelector('.zz-hbtn');
       if (!btn) {
         btn = document.createElement('button');
@@ -2792,17 +2810,24 @@ function renderFieldOverlay() {
     const exp = dateToExp(ds);
     const hit = S.data.get(exp);
     if (!hit) continue;
-    // 列头开关：点 Mark/IV 表头的 V、Delta 表头的 G，开/关字段分位
+    // 列头开关：点 Mark/IV(窄屏) 或 Vega/Gamma(宽屏) 表头，开/关字段分位
     ensureHeaderToggles(sec);
     if (!S.showVpct && !S.showGpct) continue;
     const items = [...sec.querySelectorAll('.header-item.market-table-column')];
     if (!items.length) continue;
     const texts = items.map((i) => (i.textContent || '').replace(/\s+/g, ' ').trim());
     const N = Math.floor(texts.length / 2);
-    const vC = texts.indexOf('Mark/IV');
-    const gC = texts.indexOf('Delta');
-    const vP = texts.indexOf('Mark/IV', N) - N;
-    const gP = texts.indexOf('Delta', N) - N;
+    // 与 ensureHeaderToggles 的落点保持一致：宽屏 Vega/Gamma，窄屏 Mark/IV/Delta
+    const pickIdx = (name, alt, from) => {
+      let i = texts.indexOf(name, from);
+      if (i >= from && i - from < N) return i - from;
+      i = texts.indexOf(alt, from);
+      return (i >= from && i - from < N) ? i - from : -1;
+    };
+    const vC = pickIdx('Vega', 'Mark/IV', 0);
+    const gC = pickIdx('Gamma', 'Delta', 0);
+    const vP = pickIdx('Vega', 'Mark/IV', N);
+    const gP = pickIdx('Gamma', 'Delta', N);
     if (vC < 0 || gC < 0 || vP < 0 || gP < 0) continue;
     const byStrike = new Map((hit.d.chain || []).map((r) => [r.strike, r]));
     for (const { cell, strike } of strikeCells(sec)) {
