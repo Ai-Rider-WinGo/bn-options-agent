@@ -53,6 +53,8 @@
     calMonth: null,
     calDay: null,
     posTab: 'hold',
+    showVpct: false,
+    showGpct: false,
     lastHref: location.href,
   };
 
@@ -275,6 +277,27 @@
   function clearBadges() {
     document.querySelectorAll('.zz-badges, .zz-strip').forEach((n) => n.remove());
     if (el.fieldOverlay) el.fieldOverlay.textContent = '';
+  }
+
+  // 列头分位开关：Mark/IV 表头注入「V」，Delta 表头注入「Γ」；点击全局开/关
+  function ensureHeaderToggles(sec) {
+    const items = [...sec.querySelectorAll('.header-item.market-table-column')];
+    for (const item of items) {
+      const t = (item.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t !== 'Mark/IV' && t !== 'Delta') continue;
+      const kind = t === 'Mark/IV' ? 'V' : 'G';
+      let btn = item.querySelector('.zz-hbtn');
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.kind = kind;
+        btn.title = '点开/关闭「' + (kind === 'V' ? 'Vega 分位' : 'Gamma 分位') + '」标注';
+        item.appendChild(btn);
+      }
+      const on = kind === 'V' ? S.showVpct : S.showGpct;
+      btn.className = 'zz-hbtn' + (on ? ' on' : '');
+      btn.textContent = kind;
+    }
   }
 
   function flashStrike(exp, strike) {
@@ -715,6 +738,10 @@ style2.textContent = `
 .side{font-size:11px}
 .anom .strike{font-size:15px}
 .tag{font-size:11px;line-height:15px;padding:0 5px}
+.zz-hbtn{margin-left:4px;padding:0 3px;height:13px;border-radius:3px;border:1px solid rgba(146,154,165,.45);
+  background:transparent;color:#929aa5;font:700 9px/11px BinanceNova,-apple-system,sans-serif;cursor:pointer;vertical-align:1px}
+.zz-hbtn:hover{border-color:rgba(252,213,53,.55)}
+.zz-hbtn.on{color:#fcd535;border-color:rgba(252,213,53,.6);background:rgba(252,213,53,.1)}
 .anom .iv b{font-size:14px}
 .anom .iv span{font-size:11px}
 .event{font-size:13px}
@@ -1127,6 +1154,18 @@ root.addEventListener('click', (e) => {
   if (t) { clearTimeout(tipTimer); showTip(t); tipTimer = setTimeout(hideTip, 3000); }
 });
 
+// 列头 V/Γ 开关：捕获阶段拦截，避免触发 Binance 表头排序
+document.addEventListener('click', (e) => {
+  const b = e.target && e.target.closest ? e.target.closest('.zz-hbtn') : null;
+  if (!b) return;
+  e.stopPropagation();
+  e.preventDefault();
+  if (b.dataset.kind === 'V') S.showVpct = !S.showVpct;
+  else S.showGpct = !S.showGpct;
+  saveUi();
+  scheduleScan();
+}, true);
+
 // ---------------------------------------------------------------- 配置弹窗（Binance 只读 + DeepSeek）
 async function openConfig() {
   el.cfgModal.classList.add('on');
@@ -1213,7 +1252,10 @@ document.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------- 状态持久化
 function saveUi() {
   try {
-    chrome.storage.local.set({ ui: { collapsed: S.collapsed, width: S.width, tab: S.tab, posTab: S.posTab } });
+    chrome.storage.local.set({ ui: {
+      collapsed: S.collapsed, width: S.width, tab: S.tab, posTab: S.posTab,
+      showVpct: S.showVpct, showGpct: S.showGpct,
+    } });
   } catch (e) { /* 忽略 */ }
 }
 function loadUi() {
@@ -1223,6 +1265,8 @@ function loadUi() {
       if (isNum(v.ui.width)) S.width = clamp(v.ui.width, MIN_WIDTH, MAX_WIDTH);
       S.tab = v.ui.tab || 'insight';
       S.posTab = ['hold', 'pnl', 'trades'].includes(v.ui.posTab) ? v.ui.posTab : 'hold';
+      S.showVpct = !!v.ui.showVpct;
+      S.showGpct = !!v.ui.showGpct;
       S.collapsed = !!v.ui.collapsed;
       applyUi();
     });
@@ -2748,7 +2792,9 @@ function renderFieldOverlay() {
     const exp = dateToExp(ds);
     const hit = S.data.get(exp);
     if (!hit) continue;
-    // 表头索引：每侧 N 列；Call 从 0 起，Put 从 N 起
+    // 列头开关：点 Mark/IV 表头的 V、Delta 表头的 G，开/关字段分位
+    ensureHeaderToggles(sec);
+    if (!S.showVpct && !S.showGpct) continue;
     const items = [...sec.querySelectorAll('.header-item.market-table-column')];
     if (!items.length) continue;
     const texts = items.map((i) => (i.textContent || '').replace(/\s+/g, ' ').trim());
@@ -2786,12 +2832,12 @@ function renderFieldOverlay() {
           sp.style.top = (cr.bottom - 13) + 'px';
           frag.appendChild(sp);
         };
-        if (isNum(sideRow.iv_percentile)) {
+        if (S.showVpct && isNum(sideRow.iv_percentile)) {
           draw(cells[vIdx], 'V' + Math.round(sideRow.iv_percentile * 100) + '%',
             sideRow.zone_vega === '拥挤区' ? (S.theme === 'light' ? '#c32236' : '#f6465d')
               : sideRow.zone_vega === '低估区' ? (S.theme === 'light' ? '#0a7a4d' : '#0ecb81') : dim);
         }
-        if (isNum(sideRow.gamma_rank)) {
+        if (S.showGpct && isNum(sideRow.gamma_rank)) {
           draw(cells[gIdx], 'Γ' + Math.round(sideRow.gamma_rank * 100) + '%',
             sideRow.gamma_rank >= 0.9 ? gold : dim);
         }
