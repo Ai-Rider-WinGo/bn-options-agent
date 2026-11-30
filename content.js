@@ -274,6 +274,7 @@
 
   function clearBadges() {
     document.querySelectorAll('.zz-badges, .zz-strip').forEach((n) => n.remove());
+    if (el.fieldOverlay) el.fieldOverlay.textContent = '';
   }
 
   function flashStrike(exp, strike) {
@@ -514,6 +515,10 @@
 .tip{position:fixed;max-width:270px;background:var(--bg3);color:var(--t1);border:1px solid var(--line2);border-radius:6px;
   padding:7px 9px;font-size:11.5px;line-height:1.6;box-shadow:0 10px 28px rgba(0,0,0,.35);display:none;z-index:30;
   pointer-events:none;white-space:normal}
+/* V/Γ 分位覆盖层：画在页面 Mark/IV、Delta 字段下方（不注入 React 单元格，刷新不丢） */
+.fieldOverlay{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.fld{position:fixed;font:700 9.5px/1 BinanceNova,-apple-system,sans-serif;pointer-events:none;white-space:nowrap;
+  text-shadow:0 0 3px rgba(0,0,0,.55)}
 /* 持仓子页签 */
 .subTabs{display:flex;gap:4px;margin:0 0 10px;border-bottom:1px solid var(--line);position:sticky;top:0;
   background:var(--bg);z-index:6;padding-top:2px}
@@ -1036,6 +1041,7 @@ wrap.innerHTML = `
     <div class="vtext">期权 AGENT</div>
   </div>
   <div class="pop" id="pop"></div>
+  <div class="fieldOverlay" id="fieldOverlay"></div>
   <div class="tip" id="tip"></div>
   <div class="modal" id="cfgModal">
     <div class="cfgBox">
@@ -1080,7 +1086,7 @@ const el = {
   cfgLlmKey: $('#cfgLlmKey'), cfgLlmModel: $('#cfgLlmModel'), cfgLlmEnabled: $('#cfgLlmEnabled'),
   cfgLlmHint: $('#cfgLlmHint'), cfgLlmTest: $('#cfgLlmTest'),
   cfgSave: $('#cfgSave'), cfgMsg: $('#cfgMsg'),
-  pop: $('#pop'), tip: $('#tip'), footDot: $('#footDot'), footTxt: $('#footTxt'),
+  pop: $('#pop'), tip: $('#tip'), fieldOverlay: $('#fieldOverlay'), footDot: $('#footDot'), footTxt: $('#footTxt'),
 };
 
 // 版本号写在标题下
@@ -2297,6 +2303,10 @@ function renderPositions() {
   // 每日盈亏日历：翻月 / 点日期筛选 / 清除
   el.posBody.querySelectorAll('.calPrev').forEach((b) => b.addEventListener('click', () => shiftCal(-1)));
   el.posBody.querySelectorAll('.calNext').forEach((b) => b.addEventListener('click', () => shiftCal(1)));
+  el.posBody.querySelectorAll('.calNow').forEach((b) => b.addEventListener('click', () => {
+    S.calMonth = ((p.summary && p.summary.today) || new Date().toISOString().slice(0, 10)).slice(0, 7);
+    renderPositions();
+  }));
   el.posBody.querySelectorAll('.calCell[data-day]').forEach((c) => {
     c.addEventListener('click', () => {
       const day = c.dataset.day;
@@ -2367,8 +2377,11 @@ function renderDaily(p) {
   const s = p.summary || {};
   if (!s.today) return '';
   const daily = p.daily || {};
+  // 默认显示「最近有成交的月份」：月初当月还没成交时，自动回到上月，而不是一片空
+  const activeKeys = Object.keys(daily).filter((k) => (daily[k].n || 0) > 0).sort();
+  const lastActive = activeKeys[activeKeys.length - 1];
   const month = (S.calMonth && /^\d{4}-\d{2}$/.test(S.calMonth))
-    ? S.calMonth : (s.today.slice(0, 7) || new Date().toISOString().slice(0, 7));
+    ? S.calMonth : (lastActive ? lastActive.slice(0, 7) : s.today.slice(0, 7));
   const [my, mm] = month.split('-').map(Number);
   const firstIdx = (new Date(my, mm - 1, 1).getDay() + 6) % 7; // 周一=0
   const dim = new Date(my, mm, 0).getDate();
@@ -2412,7 +2425,8 @@ function renderDaily(p) {
     </div>
     <div class="pnlProg"><i style="width:${goalPct}%"></i></div>
     <div class="calHead"><b>${esc(month)}</b>
-      <span>${monthDays} 天 · 合计 <b class="${monthNet > 0 ? 'up' : monthNet < 0 ? 'dn' : ''}">${sign(monthNet)}</b>${q('每格为当日净盈亏，颜色深浅代表金额大小；点某天会跳到「逐笔」并只显示该日的平仓记录。')}</span>
+      <span>${monthDays} 天 · 合计 <b class="${monthNet > 0 ? 'up' : monthNet < 0 ? 'dn' : ''}">${sign(monthNet)}</b>${monthDays ? q('每格为当日净盈亏，颜色深浅代表金额大小；点某天会跳到「逐笔」并只显示该日的平仓记录。') : ' · 本月暂无成交'}</span>
+      <button class="calNow" title="回到本月">今月</button>
       <button class="calPrev" title="上个月">‹</button><button class="calNext" title="下个月">›</button></div>
     <div class="calWeek"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
     <div class="calGrid">${grid}</div>
@@ -2716,6 +2730,76 @@ function scan() {
   const d = currentData();
   el.upd.textContent = d && d.updated ? '更新 ' + String(d.updated).slice(11, 19) : '';
   applyDock();
+  renderFieldOverlay();
+}
+
+// ---------------------------------------------------------------- V/Γ 分位覆盖层
+// Binance 页面没有 Vega/Gamma 列。V 分位（IV 分位=Vega 分区）画在 Mark/IV 字段下，
+// Γ 分位（gamma_rank）画在 Delta 字段下——数值右对齐，标签放左下空白区。
+function renderFieldOverlay() {
+  if (!el.fieldOverlay) return;
+  const vh = window.innerHeight;
+  const frag = document.createDocumentFragment();
+  const dim = S.theme === 'light' ? '#5b6675' : '#8a929e';
+  const gold = S.theme === 'light' ? '#8a6400' : '#fcd535';
+  for (const sec of sections()) {
+    const ds = sectionDate(sec);
+    if (!ds) continue;
+    const exp = dateToExp(ds);
+    const hit = S.data.get(exp);
+    if (!hit) continue;
+    // 表头索引：每侧 N 列；Call 从 0 起，Put 从 N 起
+    const items = [...sec.querySelectorAll('.header-item.market-table-column')];
+    if (!items.length) continue;
+    const texts = items.map((i) => (i.textContent || '').replace(/\s+/g, ' ').trim());
+    const N = Math.floor(texts.length / 2);
+    const vC = texts.indexOf('Mark/IV');
+    const gC = texts.indexOf('Delta');
+    const vP = texts.indexOf('Mark/IV', N) - N;
+    const gP = texts.indexOf('Delta', N) - N;
+    if (vC < 0 || gC < 0 || vP < 0 || gP < 0) continue;
+    const byStrike = new Map((hit.d.chain || []).map((r) => [r.strike, r]));
+    for (const { cell, strike } of strikeCells(sec)) {
+      const cellRect = cell.getBoundingClientRect();
+      const rowEl = cell.closest('.flex.flex-1');
+      if (!rowEl || rowEl.children.length < 3) continue;
+      const r = byStrike.get(strike);
+      if (!r) continue;
+      const sides = [
+        [rowEl.children[0], r.call, vC, gC],
+        [rowEl.children[rowEl.children.length - 1], r.put, vP, gP],
+      ];
+      for (const [sideEl, sideRow, vIdx, gIdx] of sides) {
+        if (!sideEl || !sideRow) continue;
+        // 该行这一侧的列单元格：与行权价同一水平带的 market-table-column
+        const cells = [...sideEl.querySelectorAll('.market-table-column')]
+          .filter((c) => Math.abs(c.getBoundingClientRect().top - cellRect.top) < 8);
+        const draw = (cellEl, text, color) => {
+          if (!cellEl) return;
+          const cr = cellEl.getBoundingClientRect();
+          if (cr.width < 40 || cr.bottom < 0 || cr.top > vh) return;
+          const sp = document.createElement('span');
+          sp.className = 'fld';
+          sp.textContent = text;
+          sp.style.color = color;
+          sp.style.left = (cr.left + 7) + 'px';
+          sp.style.top = (cr.bottom - 13) + 'px';
+          frag.appendChild(sp);
+        };
+        if (isNum(sideRow.iv_percentile)) {
+          draw(cells[vIdx], 'V' + Math.round(sideRow.iv_percentile * 100) + '%',
+            sideRow.zone_vega === '拥挤区' ? (S.theme === 'light' ? '#c32236' : '#f6465d')
+              : sideRow.zone_vega === '低估区' ? (S.theme === 'light' ? '#0a7a4d' : '#0ecb81') : dim);
+        }
+        if (isNum(sideRow.gamma_rank)) {
+          draw(cells[gIdx], 'Γ' + Math.round(sideRow.gamma_rank * 100) + '%',
+            sideRow.gamma_rank >= 0.9 ? gold : dim);
+        }
+      }
+    }
+  }
+  el.fieldOverlay.textContent = '';
+  el.fieldOverlay.appendChild(frag);
 }
 
 // SPA 导航 / 重渲染 / 主题切换
