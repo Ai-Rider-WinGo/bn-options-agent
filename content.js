@@ -865,6 +865,17 @@ style2.textContent = `
 .mIdxItem em{font-style:normal;font-size:10.5px;font-weight:600;white-space:nowrap}
 .mCorr{margin-top:6px;padding-top:5px;border-top:1px solid var(--line);font-size:9.5px;color:var(--t3);line-height:1.55}
 .mCorr b{color:var(--t1);font-weight:600}
+/* 美股时钟 hero */
+.usHero{display:flex;align-items:center;gap:10px;background:var(--bg3);border-radius:7px;padding:9px 11px;margin-bottom:7px}
+.usLeft{display:flex;flex-direction:column;gap:2px;min-width:0}
+.usName{font-size:10px;color:var(--t3);letter-spacing:.04em;display:inline-flex;align-items:center}
+.usState{font-size:13px;font-weight:700;color:var(--t1);white-space:nowrap}
+.usState.up{color:var(--green)}
+.usClockWrap{margin-left:auto;text-align:right}
+.usClock{display:block;font-size:26px;font-weight:700;line-height:1.1;color:var(--t1);
+  font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.usClock.up{color:var(--green)}
+.usTarget{display:block;font-size:10px;color:var(--t3);margin-top:1px}
 /* 图例折叠 */
 .legendBox{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}
 .legendBox summary{cursor:pointer;font-size:11px;color:var(--t3);list-style:none}
@@ -885,6 +896,51 @@ style2.textContent = `
 .obsRow em{font-size:13px}
 .chkSum{font-size:11.5px}
 .chkSum b{font-size:13px}
+/* ===== 字号分级（最终覆盖层——上方所有同类规则以这里为准）=====
+   XL 26 hero 数字（美股时钟/三要素主数字）
+   L1 20 主指标（恐贪/稳定币/卡片数值/结论）
+   L2 15 次指标（指数格/Γ墙行/行权价）
+   M  12.5 正文
+   S  11 标签与辅助
+   XS 10 微字 */
+.usClock{font-size:26px}
+.pilMain b{font-size:26px}
+.pilConc{font-size:20px;line-height:1.35}
+.mChip b{font-size:20px}
+.mChip em{font-size:12px;font-weight:700}
+.card .v{font-size:20px}
+.card .k{font-size:11px}
+.card .s{font-size:11px}
+.pnlCards b{font-size:20px}
+.pnlCards span{font-size:11px}
+.mIdxItem b{font-size:15px}
+.mIdxItem em{font-size:11px;font-weight:700}
+.mIdxItem span{font-size:10px}
+.skew .sk b{font-size:20px}
+.skew .sk{font-size:10px}
+.skew .sk i{font-size:10px}
+.anom .iv b{font-size:15px}
+.anom .strike{font-size:16px}
+.kv{font-size:12px}
+.kv b i{font-size:10px}
+.pRow{font-size:12px}
+.mRow{font-size:11.5px}
+.mRow b{font-size:12.5px}
+.tRow{font-size:11.5px}
+.tRow b{font-size:12.5px}
+.ivLine{font-size:11.5px}
+.ivLine b{font-size:12.5px}
+.mv .d{font-size:12px}
+.mv .sym{font-size:12.5px}
+.mv .iv{font-size:11.5px}
+.mv .pct{font-size:10.5px}
+.tag{font-size:11px;line-height:14px}
+.trPnl{font-size:14px}
+.posSym{font-size:13px}
+.calCell b{font-size:11px}
+.legend{font-size:11px}
+.sec b{font-size:12.5px;letter-spacing:.02em}
+.sec span{font-size:11px}
 `;
 root.appendChild(style2);
 
@@ -1311,44 +1367,59 @@ function usMarketStatus(now) {
   try {
     const t = now || Date.now();
     const f = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+      timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit',
+      second: '2-digit', hour12: false,
     });
     const p = {};
     for (const x of f.formatToParts(t)) p[x.type] = x.value;
     const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday);
-    const cur = (Number(p.hour) % 24) * 60 + Number(p.minute);
-    const OPEN = 9 * 60 + 30;
-    const CLOSE = 16 * 60;
-    const AFTER = 20 * 60;
+    const cur = (Number(p.hour) % 24) * 3600 + Number(p.minute) * 60 + Number(p.second);
+    const OPEN = 9 * 3600 + 30 * 60;
+    const CLOSE = 16 * 3600;
+    const AFTER = 20 * 3600;
     const weekday = wd >= 1 && wd <= 5;
-    const dur = (m) => {
-      m = Math.max(0, Math.round(m));
-      const d = Math.floor(m / 1440);
-      const h = Math.floor((m % 1440) / 60);
-      const mm = m % 60;
-      if (d) return d + '天' + (h ? h + 'h' : '');
-      if (h) return h + 'h' + (mm ? mm + 'm' : '');
-      return mm + 'm';
+    const clock = (s) => {
+      s = Math.max(0, Math.round(s));
+      const d = Math.floor(s / 86400);
+      const h = String(Math.floor((s % 86400) / 3600)).padStart(2, '0');
+      const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+      const ss = String(s % 60).padStart(2, '0');
+      return (d ? d + '天' : '') + h + ':' + m + ':' + ss;
     };
     if (weekday && cur >= OPEN && cur < CLOSE) {
-      return { cls: 'up', label: '开盘中', detail: '距收盘 ' + dur(CLOSE - cur) };
+      return { cls: 'up', label: '开盘中', target: '距收盘', clock: clock(CLOSE - cur) };
     }
     if (weekday && cur >= CLOSE && cur < AFTER) {
       const days = wd === 5 ? 3 : 1;
-      return { cls: '', label: '盘后', detail: '距开盘 ' + dur(days * 1440 + OPEN - cur) };
+      return { cls: '', label: '盘后', target: '距开盘', clock: clock(days * 86400 + OPEN - cur) };
     }
     if (weekday && cur >= AFTER) {
       const days = wd === 5 ? 3 : 1;
-      return { cls: '', label: '已收盘', detail: '距开盘 ' + dur(days * 1440 + OPEN - cur) };
+      return { cls: '', label: '已收盘', target: '距开盘', clock: clock(days * 86400 + OPEN - cur) };
     }
     if (weekday) {
-      return { cls: '', label: '盘前', detail: '距开盘 ' + dur(OPEN - cur) };
+      return { cls: '', label: '盘前', target: '距开盘', clock: clock(OPEN - cur) };
     }
-    const toMon = ((8 - wd) % 7) * 1440 + OPEN - cur;
-    return { cls: 'dim', label: '周末休市', detail: '距开盘 ' + dur(toMon) };
+    const toMon = ((8 - wd) % 7) * 86400 + OPEN - cur;
+    return { cls: 'dim', label: '周末休市', target: '距开盘', clock: clock(toMon) };
   } catch (e) {
     return null;
   }
+}
+
+// 秒级跳动：1s 一次只更新时钟文本与状态标签；元素被重渲染替换后自动停止
+let usClockTimer = null;
+function startUsClock() {
+  if (usClockTimer) clearInterval(usClockTimer);
+  usClockTimer = setInterval(() => {
+    const c = root.querySelector('#usClock');
+    if (!c || !c.isConnected) { clearInterval(usClockTimer); usClockTimer = null; return; }
+    const us = usMarketStatus();
+    if (!us) return;
+    c.textContent = us.clock;
+    const stEl = root.querySelector('#usState');
+    if (stEl) stEl.textContent = us.label;
+  }, 1000);
 }
 function fmtBig(v) {
   if (!isNum(v)) return '—';
@@ -1552,8 +1623,17 @@ function renderInsight() {
     </div>
 
     ${(isNum(fng.value) || isNum(st.total) || idxRows.length || us) ? `<div class="macroCard">
+      ${us ? `<div class="usHero">
+        <div class="usLeft">
+          <span class="usName">美股 NYSE${q('纽约交易所交易状态：09:30–16:00（美东）为开盘中；倒计时已自动处理冬夏令时。')}</span>
+          <span class="usState ${us.cls}" id="usState">${esc(us.label)}</span>
+        </div>
+        <div class="usClockWrap">
+          <b class="usClock ${us.cls}" id="usClock">${esc(us.clock)}</b>
+          <span class="usTarget">${esc(us.target)}</span>
+        </div>
+      </div>` : ''}
       <div class="mTop">
-        ${us ? `<span class="mChip">美股 <b class="${us.cls}">${esc(us.label)}</b> <em>${esc(us.detail)}</em>${q('纽约交易所交易状态：09:30–16:00（美东）为开盘中；倒计时已自动处理冬夏令时。')}</span>` : ''}
         ${isNum(fng.value) ? `<span class="mChip">恐贪 <b class="${fngClass(fng.label)}">${fng.value}</b> <em class="${fngClass(fng.label)}">${esc(fngCn(fng.label))}</em>${q('加密恐惧与贪婪指数：0=极度恐惧，100=极度贪婪，反映市场情绪。')}</span>` : ''}
         ${isNum(st.total) ? `<span class="mChip">稳定币 <b>${fmtBig(st.total)}</b>${isNum(stChg) ? ` <em class="${stChg >= 0 ? 'up' : 'dn'}">${stChg >= 0 ? '+' : '-'}${fmtBig(Math.abs(stChg))}/24h</em>` : ''}${q('主流稳定币总供应量；日变化反映场内资金的流入/流出。')}</span>` : ''}
       </div>
@@ -1662,6 +1742,7 @@ function renderInsight() {
       flashStrike(exp, strike);
     });
   });
+  startUsClock();
 }
 
 // IV 引擎数据（按到期取，缓存 12s）
