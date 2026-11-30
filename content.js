@@ -372,7 +372,7 @@
 .bar i{display:block;height:100%;border-radius:2px;background:var(--yellow)}
 .bar.green i{background:var(--green)}
 .bar.red i{background:var(--red)}
-.sec{display:flex;align-items:baseline;justify-content:space-between;margin:14px 0 6px}
+.sec{display:flex;align-items:baseline;justify-content:space-between;margin:11px 0 6px}
 .sec b{font-size:12px;font-weight:600;color:var(--t2);letter-spacing:.04em}
 .sec span{font-size:11px;color:var(--t3)}
 .anom{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg2)}
@@ -858,13 +858,20 @@ style2.textContent = `
 .mChip{font-size:10.5px;color:var(--t3);background:var(--bg3);border-radius:4px;padding:2px 6px;white-space:nowrap}
 .mChip b{color:var(--t1);font-size:12px;font-variant-numeric:tabular-nums}
 .mChip em{font-style:normal;margin-left:1px}
-.mIdx{display:grid;grid-template-columns:1fr 1fr;gap:3px 8px}
-.mIdxItem{display:flex;align-items:baseline;gap:4px;font-size:10.5px;color:var(--t3);min-width:0}
-.mIdxItem span{width:30px;flex:0 0 auto}
-.mIdxItem b{color:var(--t1);font-weight:600;font-variant-numeric:tabular-nums}
-.mIdxItem em{font-style:normal;font-size:10px;margin-left:auto;white-space:nowrap}
+.mIdx{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:7px}
+.mIdxItem{display:flex;flex-direction:column;gap:1px;background:var(--bg3);border-radius:5px;padding:5px 7px;min-width:0}
+.mIdxItem span{font-size:9.5px;color:var(--t3);letter-spacing:.04em}
+.mIdxItem b{color:var(--t1);font-weight:600;font-variant-numeric:tabular-nums;font-size:13px}
+.mIdxItem em{font-style:normal;font-size:10.5px;font-weight:600;white-space:nowrap}
 .mCorr{margin-top:6px;padding-top:5px;border-top:1px solid var(--line);font-size:9.5px;color:var(--t3);line-height:1.55}
 .mCorr b{color:var(--t1);font-weight:600}
+/* 图例折叠 */
+.legendBox{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}
+.legendBox summary{cursor:pointer;font-size:11px;color:var(--t3);list-style:none}
+.legendBox summary::-webkit-details-marker{display:none}
+.legendBox summary:before{content:"› ";color:var(--t3)}
+.legendBox[open] summary{color:var(--t2);margin-bottom:6px}
+.legendBox[open] summary:before{content:"⌄ "}
 /* 核心数值放大 */
 .mChip b{font-size:20px}
 .mChip em{font-size:12px;font-weight:700}
@@ -1298,6 +1305,51 @@ function fngClass(label) {
   if (/Greed/.test(label)) return 'up';
   return '';
 }
+
+// 美股（NYSE）交易状态：开盘/盘前/盘后/收盘/周末 + 倒计时。用 ET 时区计算，自动处理冬夏令时。
+function usMarketStatus(now) {
+  try {
+    const t = now || Date.now();
+    const f = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+    });
+    const p = {};
+    for (const x of f.formatToParts(t)) p[x.type] = x.value;
+    const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday);
+    const cur = (Number(p.hour) % 24) * 60 + Number(p.minute);
+    const OPEN = 9 * 60 + 30;
+    const CLOSE = 16 * 60;
+    const AFTER = 20 * 60;
+    const weekday = wd >= 1 && wd <= 5;
+    const dur = (m) => {
+      m = Math.max(0, Math.round(m));
+      const d = Math.floor(m / 1440);
+      const h = Math.floor((m % 1440) / 60);
+      const mm = m % 60;
+      if (d) return d + '天' + (h ? h + 'h' : '');
+      if (h) return h + 'h' + (mm ? mm + 'm' : '');
+      return mm + 'm';
+    };
+    if (weekday && cur >= OPEN && cur < CLOSE) {
+      return { cls: 'up', label: '开盘中', detail: '距收盘 ' + dur(CLOSE - cur) };
+    }
+    if (weekday && cur >= CLOSE && cur < AFTER) {
+      const days = wd === 5 ? 3 : 1;
+      return { cls: '', label: '盘后', detail: '距开盘 ' + dur(days * 1440 + OPEN - cur) };
+    }
+    if (weekday && cur >= AFTER) {
+      const days = wd === 5 ? 3 : 1;
+      return { cls: '', label: '已收盘', detail: '距开盘 ' + dur(days * 1440 + OPEN - cur) };
+    }
+    if (weekday) {
+      return { cls: '', label: '盘前', detail: '距开盘 ' + dur(OPEN - cur) };
+    }
+    const toMon = ((8 - wd) % 7) * 1440 + OPEN - cur;
+    return { cls: 'dim', label: '周末休市', detail: '距开盘 ' + dur(toMon) };
+  } catch (e) {
+    return null;
+  }
+}
 function fmtBig(v) {
   if (!isNum(v)) return '—';
   const a = Math.abs(v);
@@ -1339,6 +1391,7 @@ function renderInsight() {
   }));
   const corrRows = (mac.corr || []).slice(0, 4);
   const stChg = st.chg1d;
+  const us = usMarketStatus();
   const spot = iv.spot != null ? iv.spot : (d && d.spot);
   const chg = d && d.change;
   const rows = term.rows || [];
@@ -1498,8 +1551,9 @@ function renderInsight() {
       <span style="margin-left:auto">${esc(expToDate(iv.expiry))}</span>
     </div>
 
-    ${(isNum(fng.value) || isNum(st.total) || idxRows.length) ? `<div class="macroCard">
+    ${(isNum(fng.value) || isNum(st.total) || idxRows.length || us) ? `<div class="macroCard">
       <div class="mTop">
+        ${us ? `<span class="mChip">美股 <b class="${us.cls}">${esc(us.label)}</b> <em>${esc(us.detail)}</em>${q('纽约交易所交易状态：09:30–16:00（美东）为开盘中；倒计时已自动处理冬夏令时。')}</span>` : ''}
         ${isNum(fng.value) ? `<span class="mChip">恐贪 <b class="${fngClass(fng.label)}">${fng.value}</b> <em class="${fngClass(fng.label)}">${esc(fngCn(fng.label))}</em>${q('加密恐惧与贪婪指数：0=极度恐惧，100=极度贪婪，反映市场情绪。')}</span>` : ''}
         ${isNum(st.total) ? `<span class="mChip">稳定币 <b>${fmtBig(st.total)}</b>${isNum(stChg) ? ` <em class="${stChg >= 0 ? 'up' : 'dn'}">${stChg >= 0 ? '+' : '-'}${fmtBig(Math.abs(stChg))}/24h</em>` : ''}${q('主流稳定币总供应量；日变化反映场内资金的流入/流出。')}</span>` : ''}
       </div>
@@ -1585,15 +1639,18 @@ function renderInsight() {
     ${events.length ? `<div class="sec"><b>即将发生</b><span>宏观事件</span></div>
       <div class="events">${events.map((ev) => `<div class="event"><b>${esc(ev.name)}</b><span>${esc((ev.dt || '').slice(5, 16))}</span></div>`).join('')}</div>` : ''}
 
-    <div class="legend">
-      <i>Δ $/1%</i> = 每 1% 现货的美元 Delta（1 张/档）<br>
-      <i>Θ/天</i> = 每张每天权利金损耗；θ% = 占权利金比例<br>
-      <i>打平需现货</i> = |Θ| / |Δ$|，抵消时间损耗所需的日波动<br>
-      <i>微笑 / 期限 / 24h 分位</i> = IV 在本到期微笑、各到期、自身 24h 轨迹中的位置<br>
-      <i>IV−RV30</i> = ATM IV 减 30 日已实现波动率（正=隐含贵于实际）<br>
-      <i>25Δ 偏斜</i> = 25Δ Put IV 减 25Δ Call IV（看跌溢价）<br>
-      <i>行内徽标</i> = C/P 侧 IV 的链内贵贱（≤25% 低，≥70% 拥）
-    </div>
+    <details class="legendBox">
+      <summary>图例与口径说明${q('所有字段定义与计算口径。')}</summary>
+      <div class="legend">
+        <i>Δ $/1%</i> = 每 1% 现货的美元 Delta（1 张/档）<br>
+        <i>Θ/天</i> = 每张每天权利金损耗；θ% = 占权利金比例<br>
+        <i>打平需现货</i> = |Θ| / |Δ$|，抵消时间损耗所需的日波动<br>
+        <i>微笑 / 期限 / 24h 分位</i> = IV 在本到期微笑、各到期、自身 24h 轨迹中的位置<br>
+        <i>IV−RV30</i> = ATM IV 减 30 日已实现波动率（正=隐含贵于实际）<br>
+        <i>25Δ 偏斜</i> = 25Δ Put IV 减 25Δ Call IV（看跌溢价）<br>
+        <i>行内徽标</i> = C/P 侧 IV 的链内贵贱（≤25% 低，≥70% 拥）
+      </div>
+    </details>
     <div class="empty" style="padding-top:8px">数据 ${esc(String(iv.updated || '').slice(11, 19))} · 到期 ${esc(expToDate(iv.expiry))} · 样本 ${fmtNum(atm.samples, 0)}</div>
   `;
 
