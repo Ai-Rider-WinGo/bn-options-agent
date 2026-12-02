@@ -261,10 +261,7 @@
     const hit = S.data.get(exp);
     if (!hit) return;
     const byStrike = new Map((hit.d.chain || []).map((r) => [r.strike, r]));
-    // 快照本区块的行权价单元格：徽标与 V/Γ 覆盖层共用同一份数据，避免两次查询结果不一致
-    const snap = strikeCells(sec);
-    S.snapBySec.set(sec, { cells: snap, exp });
-    for (const { cell, strike } of snap) {
+    for (const { cell, strike } of strikeCells(sec)) {
       const row = byStrike.get(strike);
       const key = exp + '|' + strike;
       S.cells.set(key, cell);
@@ -2841,19 +2838,17 @@ function renderFieldOverlayInner() {
   const frag = document.createDocumentFragment();
   const dim = S.theme === 'light' ? '#5b6675' : '#8a929e';
   const gold = S.theme === 'light' ? '#8a6400' : '#fcd535';
-  // 遍历 annotateSection 存下的行权价快照（与徽标同一数据源，绝无两次查询不一致问题）
-  if (!S.snapBySec || !S.snapBySec.size) {
-    D.exited = 'no-snap';
-    host.dataset.dbg = JSON.stringify(D);
-    return;
-  }
-  for (const [sec, snap] of S.snapBySec) {
+  // 实时查询当前区块（React 每秒重渲染会替换 DOM 节点，快照节点会失效，必须实时查）
+  for (const sec of sections()) {
     D.secs += 1;
-    if (!sec.isConnected) continue;
+    D.secConnected = sec.isConnected;
     const ds = sectionDate(sec);
+    D.ds = ds;
     if (!ds) continue;
-    const exp = snap.exp;
+    const exp = dateToExp(ds);
+    D.storedKeys = Array.from(S.data.keys()).join(',') || '(empty)';
     const hit = S.data.get(exp);
+    D.hitType = typeof hit;
     if (!hit) continue;
     // 列头开关：点 Mark/IV(窄屏) 或 Vega/Gamma(宽屏) 表头，开/关字段分位
     host.dataset.guard = 'V' + S.showVpct + '/G' + S.showGpct;
@@ -2861,8 +2856,17 @@ function renderFieldOverlayInner() {
     host.dataset.guard2 = 'V' + S.showVpct + '/G' + S.showGpct;
     if (!S.showVpct && !S.showGpct) continue;
     const items = [...sec.querySelectorAll('.header-item.market-table-column')];
+    D.atItems = items.length;
     if (!items.length) continue;
-    const texts = items.map((i) => (i.textContent || '').replace(/\s+/g, ' ').trim());
+    // 表头文本必须排除注入按钮的字符（'Mark/IVV' 之类），否则精确匹配全部失配
+    const texts = items.map((i) => {
+      let s = '';
+      for (const n of i.childNodes) {
+        if (n.nodeType === 1 && n.classList && n.classList.contains('zz-hbtn')) continue;
+        s += n.textContent || '';
+      }
+      return s.replace(/\s+/g, ' ').trim();
+    });
     const N = Math.floor(texts.length / 2);
     // 与 ensureHeaderToggles 的落点保持一致：宽屏 Vega/Gamma，窄屏 Mark/IV/Delta
     const pickIdx = (name, alt, from) => {
@@ -2875,10 +2879,11 @@ function renderFieldOverlayInner() {
     const gC = pickIdx('Gamma', 'Delta', 0);
     const vP = pickIdx('Vega', 'Mark/IV', N);
     const gP = pickIdx('Gamma', 'Delta', N);
+    D.vC = vC; D.gC = gC; D.vP = vP; D.gP = gP; D.N = N; D.texts = texts.join('|').slice(0, 200);
     if (vC < 0 || gC < 0 || vP < 0 || gP < 0) continue;
     D.vC = vC; D.gC = gC; D.vP = vP; D.gP = gP;
+    D.atByStrike = true;
     const byStrike = new Map((hit.d.chain || []).map((r) => [r.strike, r]));
-    // 实时重查行权价单元格：React 每秒重渲染会替换旧节点，不能用快照里的节点引用
     for (const { cell, strike } of strikeCells(sec)) {
       D.strikes += 1;
       const cellRect = cell.getBoundingClientRect();
