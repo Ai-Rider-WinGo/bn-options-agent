@@ -777,6 +777,10 @@ style2.textContent = `
 .side{font-size:11px}
 .anom .strike{font-size:15px}
 .tag{font-size:11px;line-height:15px;padding:0 5px}
+/* 中国宏观块 */
+.mCn{margin-top:7px;padding-top:6px;border-top:1px solid var(--line)}
+.mCnTitle{font-size:10px;color:var(--t3);letter-spacing:.04em;margin-bottom:5px}
+.mIdx.mIdx3{grid-template-columns:repeat(3,1fr)}
 .zz-hbtn{margin-left:4px;padding:0 3px;height:13px;border-radius:3px;border:1px solid rgba(146,154,165,.45);
   background:transparent;color:#929aa5;font:700 9px/11px BinanceNova,-apple-system,sans-serif;cursor:pointer;vertical-align:1px}
 .zz-hbtn:hover{border-color:rgba(252,213,53,.55)}
@@ -1553,6 +1557,11 @@ function renderInsight() {
   const corrRows = (mac.corr || []).slice(0, 4);
   const stChg = st.chg1d;
   const us = usMarketStatus();
+  // 中国宏观（akshare）
+  const cn = iv.macroCn || {};
+  const cnIdx = (cn.indices || []).map((x) => ({
+    name: x.name, price: x.price, chg: x.chg,
+  }));
   const spot = iv.spot != null ? iv.spot : (d && d.spot);
   const chg = d && d.change;
   const rows = term.rows || [];
@@ -1729,6 +1738,16 @@ function renderInsight() {
       </div>
       ${idxRows.length ? `<div class="mIdx">${idxRows.map((x) => `<div class="mIdxItem"><span>${esc(x.name)}</span><b>${fmtNum(x.price, 2)}</b><em class="${isNum(x.chg) && x.chg < 0 ? 'dn' : 'up'}">${isNum(x.chg) ? (x.chg >= 0 ? '+' : '') + (x.chg * 100).toFixed(2) + '%' : '—'}</em></div>`).join('')}</div>` : ''}
       ${corrRows.length ? `<div class="mCorr">关联（${mac.days || 30}日）：${corrRows.map((c) => `${esc(c.label)} <b>${isNum(c.value) ? c.value.toFixed(2) : '—'}</b>`).join(' · ')}${q('过去 N 日收益率的相关系数（-1~1），绝对值越高联动越强。')}</div>` : ''}
+      ${(cnIdx.length || isNum(cn.usdcny)) ? `<div class="mCn">
+        <div class="mCnTitle">中国${q('akshare 数据源：A 股指数（新浪）、人民币中间价（中行）、国债收益率（中债）、CPI/PMI（国家统计局）。缓存 10 分钟。')}</div>
+        ${cnIdx.length ? `<div class="mIdx mIdx3">${cnIdx.map((x) => `<div class="mIdxItem"><span>${esc(x.name)}</span><b>${fmtNum(x.price, 2)}</b><em class="${isNum(x.chg) && x.chg < 0 ? 'dn' : 'up'}">${isNum(x.chg) ? (x.chg >= 0 ? '+' : '') + x.chg.toFixed(2) + '%' : '—'}</em></div>`).join('')}</div>` : ''}
+        <div class="mTop">
+          ${isNum(cn.usdcny) ? `<span class="mChip">USDCNY <b>${cn.usdcny.toFixed(4)}</b>${q('人民币中间价（中行，每 100 美元报价 ÷100）。')}</span>` : ''}
+          ${isNum(cn.bond10y) ? `<span class="mChip">国债10Y <b>${cn.bond10y.toFixed(3)}%</b>${q('中债 10 年期国债到期收益率。')}</span>` : ''}
+          ${isNum(cn.cpi_yoy) ? `<span class="mChip">CPI <b class="${cn.cpi_yoy >= 0 ? 'up' : 'dn'}">${cn.cpi_yoy >= 0 ? '+' : ''}${cn.cpi_yoy.toFixed(1)}%</b> <em>${esc(cn.cpi_month || '')}</em>${q('居民消费价格指数同比（国家统计局）。')}</span>` : ''}
+          ${isNum(cn.pmi_mfg) ? `<span class="mChip">PMI <b class="${cn.pmi_mfg >= 50 ? 'up' : 'dn'}">${cn.pmi_mfg.toFixed(1)}</b> <em>${esc(cn.pmi_month || '')}</em>${q('制造业采购经理指数：≥50 扩张，&lt;50 收缩。')}</span>` : ''}
+        </div>
+      </div>` : ''}
     </div>` : ''}
 
     ${chkHtml}
