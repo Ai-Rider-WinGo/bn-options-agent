@@ -261,6 +261,31 @@
     const hit = S.data.get(exp);
     if (!hit) return;
     const byStrike = new Map((hit.d.chain || []).map((r) => [r.strike, r]));
+    // 列头文本（排除注入按钮字符）→ V/Γ 分位的落点列索引
+    const items = [...sec.querySelectorAll('.header-item.market-table-column')];
+    const baseText = (item) => {
+      let s = '';
+      for (const n of item.childNodes) {
+        if (n.nodeType === 1 && n.classList && n.classList.contains('zz-hbtn')) continue;
+        s += n.textContent || '';
+      }
+      return s.replace(/\s+/g, ' ').trim();
+    };
+    const texts = items.map(baseText);
+    const N = Math.floor(texts.length / 2);
+    // 宽布局用 Vega/Gamma；窄布局中文是「标记/IV」，英文是 Mark/IV；Gamma 落点退到 Delta
+    const pickName = (names) => {
+      for (const n of names) if (texts.indexOf(n) >= 0) return n;
+      return null;
+    };
+    const vName = pickName(['Vega', '标记/IV', 'Mark/IV']);
+    const gName = pickName(['Gamma', 'Delta']);
+    const vC = vName == null ? -1 : texts.indexOf(vName);
+    const gC = gName == null ? -1 : texts.indexOf(gName);
+    const vP = vName == null ? -1 : texts.indexOf(vName, N) - N;
+    const gP = gName == null ? -1 : texts.indexOf(gName, N) - N;
+    // 每轮先清掉本区块所有 V/Γ 线再逐行重画（React 重建单元格后自修复）
+    for (const ln of sec.querySelectorAll('.zz-vline, .zz-gline')) ln.remove();
     for (const { cell, strike } of strikeCells(sec)) {
       const row = byStrike.get(strike);
       const key = exp + '|' + strike;
@@ -270,6 +295,61 @@
       // 左右色条不依赖徽标签名，始终校准（V/Γ 分位由覆盖层绘制）
       ensureStrip(cell, 'call', row.call);
       ensureStrip(cell, 'put', row.put);
+      // V/Γ 分位行：几何对齐注入 —— 目标字段单元格 = top 与行权价格对齐、left 与对应表头对齐的那一个
+      // （列优先 + 同过期重复渲染，DOM 顺序不可靠，纯几何最稳；区块级先清后画见上方）
+      const rowEl = cell.closest('.flex.flex-1');
+      if (rowEl && rowEl.children.length >= 3) {
+        const cellTop = cell.getBoundingClientRect().top;
+        const sides = [
+          { el: rowEl.children[0], row: row.call, vH: vC, gH: gC },
+          { el: rowEl.children[rowEl.children.length - 1], row: row.put, vH: N + vP, gH: N + gP },
+        ];
+        for (const sd of sides) {
+          if (!sd.el || !sd.row) continue;
+          const sideCells = [...sd.el.querySelectorAll('.market-table-column')];
+          const ensureLine = (hIdx, cls, on, txt, color) => {
+            const h = items[hIdx];
+            let target = null;
+            if (on && h) {
+              const hr = h.getBoundingClientRect();
+              const hc = hr.left + hr.width / 2;
+              let bestD = Infinity;
+              for (const c of sideCells) {
+                const r = c.getBoundingClientRect();
+                if (Math.abs(r.top - cellTop) >= 5) continue;
+                const d = Math.abs(r.left + r.width / 2 - hc);
+                if (d < bestD) { bestD = d; target = c; }
+              }
+              if (bestD > 28) target = null; // 列宽 ~83px：偏差大说明是平移重复块里的「幽灵格」，宁可不画
+            }
+            if (!target) return;
+            let line = null;
+            for (const ch of target.children) if (ch.classList && ch.classList.contains(cls)) line = ch;
+            if (!line) {
+              line = document.createElement('div');
+              line.className = cls;
+              line.style.cssText = 'text-align:right;padding-right:7px;pointer-events:none;white-space:nowrap;';
+              target.appendChild(line);
+            }
+            line.textContent = txt;
+            line.style.color = color;
+          };
+          if (S.showVpct) {
+            const dim = S.theme === 'light' ? '#3c4552' : '#aab4c2';
+            const color = sd.row.zone_vega === '拥挤区' ? (S.theme === 'light' ? '#c32236' : '#f6465d')
+              : sd.row.zone_vega === '低估区' ? (S.theme === 'light' ? '#0a7a4d' : '#0ecb81') : dim;
+            ensureLine(sd.vH, 'zz-vline', true,
+              'V' + (isNum(sd.row.iv_percentile) ? Math.round(sd.row.iv_percentile * 100) + '%' : '—'), color);
+          }
+          if (S.showGpct) {
+            const gold = S.theme === 'light' ? '#8a6400' : '#fcd535';
+            const wall = isNum(sd.row.gamma_rank) && sd.row.gamma_rank >= 0.9;
+            ensureLine(sd.gH, 'zz-gline', true,
+              'Γ' + (isNum(sd.row.gamma_rank) ? Math.round(sd.row.gamma_rank * 100) + '%' : '—'),
+              wall ? gold : (S.theme === 'light' ? '#3c4552' : '#aab4c2'));
+          }
+        }
+      }
       let box = null;
       for (const ch of cell.children) if (ch.classList && ch.classList.contains('zz-badges')) box = ch;
       if (!box) {
@@ -297,7 +377,6 @@
 
   function clearBadges() {
     document.querySelectorAll('.zz-badges, .zz-strip').forEach((n) => n.remove());
-    if (el.fieldOverlay) el.fieldOverlay.textContent = '';
   }
 
   // 列头分位开关：只在「分位实际落点」的表头出现——宽屏在 Vega/Gamma 列头，窄屏在 Mark/IV/Delta 列头
@@ -314,9 +393,13 @@
       return s.replace(/\s+/g, ' ').trim();
     };
     const texts = items.map(baseText);
-    const N = Math.floor(texts.length / 2);
-    const vName = texts.indexOf('Vega') >= 0 ? 'Vega' : 'Mark/IV';
-    const gName = texts.indexOf('Gamma') >= 0 ? 'Gamma' : 'Delta';
+    const pickName = (names) => {
+      for (const n of names) if (texts.indexOf(n) >= 0) return n;
+      return null;
+    };
+    // 宽布局用 Vega/Gamma；窄布局中文是「标记/IV」，英文是 Mark/IV；Gamma 落点退到 Delta
+    const vName = pickName(['Vega', '标记/IV', 'Mark/IV']);
+    const gName = pickName(['Gamma', 'Delta']);
     for (const item of items) {
       const t = baseText(item);
       const kind = t === vName ? 'V' : t === gName ? 'G' : null;
@@ -578,9 +661,6 @@
   padding:7px 9px;font-size:11.5px;line-height:1.6;box-shadow:0 10px 28px rgba(0,0,0,.35);display:none;z-index:30;
   pointer-events:none;white-space:normal}
 /* V/Γ 分位覆盖层：画在页面 Mark/IV、Delta 字段下方（不注入 React 单元格，刷新不丢） */
-.fieldOverlay{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
-.fld{position:fixed;font:700 9.5px/1 BinanceNova,-apple-system,sans-serif;pointer-events:none;white-space:nowrap;
-  text-shadow:0 0 3px rgba(0,0,0,.55)}
 /* 持仓子页签 */
 .subTabs{display:flex;gap:4px;margin:0 0 10px;border-bottom:1px solid var(--line);position:sticky;top:0;
   background:var(--bg);z-index:6;padding-top:2px}
@@ -1111,7 +1191,6 @@ wrap.innerHTML = `
     <div class="vtext">期权 AGENT</div>
   </div>
   <div class="pop" id="pop"></div>
-  <div class="fieldOverlay" id="fieldOverlay"></div>
   <div class="tip" id="tip"></div>
   <div class="modal" id="cfgModal">
     <div class="cfgBox">
@@ -1156,7 +1235,7 @@ const el = {
   cfgLlmKey: $('#cfgLlmKey'), cfgLlmModel: $('#cfgLlmModel'), cfgLlmEnabled: $('#cfgLlmEnabled'),
   cfgLlmHint: $('#cfgLlmHint'), cfgLlmTest: $('#cfgLlmTest'),
   cfgSave: $('#cfgSave'), cfgMsg: $('#cfgMsg'),
-  pop: $('#pop'), tip: $('#tip'), fieldOverlay: $('#fieldOverlay'), footDot: $('#footDot'), footTxt: $('#footTxt'),
+  pop: $('#pop'), tip: $('#tip'), footDot: $('#footDot'), footTxt: $('#footTxt'),
 };
 
 // 版本号写在标题下
@@ -2821,6 +2900,7 @@ function scan() {
     if (!dateStr) continue;
     const exp = dateToExp(dateStr);
     ensureData(exp);
+    ensureHeaderToggles(sec);
     annotateSection(sec, exp);
     if (!current) {
       const top = sec.getBoundingClientRect().top;
@@ -2835,120 +2915,6 @@ function scan() {
   const d = currentData();
   el.upd.textContent = d && d.updated ? '更新 ' + String(d.updated).slice(11, 19) : '';
   applyDock();
-  renderFieldOverlay();
-}
-
-// ---------------------------------------------------------------- V/Γ 分位覆盖层
-// Binance 页面没有 Vega/Gamma 列。V 分位（IV 分位=Vega 分区）画在 Mark/IV 字段下，
-// Γ 分位（gamma_rank）画在 Delta 字段下——数值右对齐，标签放左下空白区。
-function renderFieldOverlay() {
-  if (!el.fieldOverlay) return;
-  try {
-    renderFieldOverlayInner();
-  } catch (e) {
-    host.dataset.dbgErr = 'OVERLAY ' + String(e && e.message || e).slice(0, 200);
-  }
-}
-
-function renderFieldOverlayInner() {
-  const D = { secs: 0, withData: 0, strikes: 0, drawn: 0, cellsN: 0, exited: null };
-  host.dataset.dbg = JSON.stringify(D);
-  const vh = window.innerHeight;
-  const frag = document.createDocumentFragment();
-  const dim = S.theme === 'light' ? '#5b6675' : '#8a929e';
-  const gold = S.theme === 'light' ? '#8a6400' : '#fcd535';
-  // 实时查询当前区块（React 每秒重渲染会替换 DOM 节点，快照节点会失效，必须实时查）
-  for (const sec of sections()) {
-    D.secs += 1;
-    D.secConnected = sec.isConnected;
-    const ds = sectionDate(sec);
-    D.ds = ds;
-    if (!ds) continue;
-    const exp = dateToExp(ds);
-    D.storedKeys = Array.from(S.data.keys()).join(',') || '(empty)';
-    const hit = S.data.get(exp);
-    D.hitType = typeof hit;
-    if (!hit) continue;
-    // 列头开关：点 Mark/IV(窄屏) 或 Vega/Gamma(宽屏) 表头，开/关字段分位
-    host.dataset.guard = 'V' + S.showVpct + '/G' + S.showGpct;
-    ensureHeaderToggles(sec);
-    host.dataset.guard2 = 'V' + S.showVpct + '/G' + S.showGpct;
-    if (!S.showVpct && !S.showGpct) continue;
-    const items = [...sec.querySelectorAll('.header-item.market-table-column')];
-    D.atItems = items.length;
-    if (!items.length) continue;
-    // 表头文本必须排除注入按钮的字符（'Mark/IVV' 之类），否则精确匹配全部失配
-    const texts = items.map((i) => {
-      let s = '';
-      for (const n of i.childNodes) {
-        if (n.nodeType === 1 && n.classList && n.classList.contains('zz-hbtn')) continue;
-        s += n.textContent || '';
-      }
-      return s.replace(/\s+/g, ' ').trim();
-    });
-    const N = Math.floor(texts.length / 2);
-    // 与 ensureHeaderToggles 的落点保持一致：宽屏 Vega/Gamma，窄屏 Mark/IV/Delta
-    const pickIdx = (name, alt, from) => {
-      let i = texts.indexOf(name, from);
-      if (i >= from && i - from < N) return i - from;
-      i = texts.indexOf(alt, from);
-      return (i >= from && i - from < N) ? i - from : -1;
-    };
-    const vC = pickIdx('Vega', 'Mark/IV', 0);
-    const gC = pickIdx('Gamma', 'Delta', 0);
-    const vP = pickIdx('Vega', 'Mark/IV', N);
-    const gP = pickIdx('Gamma', 'Delta', N);
-    D.vC = vC; D.gC = gC; D.vP = vP; D.gP = gP; D.N = N; D.texts = texts.join('|').slice(0, 200);
-    if (vC < 0 || gC < 0 || vP < 0 || gP < 0) continue;
-    D.vC = vC; D.gC = gC; D.vP = vP; D.gP = gP;
-    D.atByStrike = true;
-    const byStrike = new Map((hit.d.chain || []).map((r) => [r.strike, r]));
-    for (const { cell, strike } of strikeCells(sec)) {
-      D.strikes += 1;
-      const cellRect = cell.getBoundingClientRect();
-      const rowEl = cell.closest('.flex.flex-1');
-      if (!rowEl || rowEl.children.length < 3) continue;
-      const r = byStrike.get(strike);
-      if (!r) continue;
-      const sides = [
-        [rowEl.children[0], r.call, vC, gC],
-        [rowEl.children[rowEl.children.length - 1], r.put, vP, gP],
-      ];
-      for (const [sideEl, sideRow, vIdx, gIdx] of sides) {
-        if (!sideEl || !sideRow) continue;
-        // 该行这一侧的列单元格：与行权价同一水平带的 market-table-column
-        const cells = [...sideEl.querySelectorAll('.market-table-column')]
-          .filter((c) => Math.abs(c.getBoundingClientRect().top - cellRect.top) < 8);
-        D.cellsN = Math.max(D.cellsN, cells.length);
-        const draw = (cellEl, text, color) => {
-          D.drawn += 1;
-          if (!cellEl) return;
-          const cr = cellEl.getBoundingClientRect();
-          if (cr.width < 40 || cr.bottom < 0 || cr.top > vh) return;
-          const sp = document.createElement('span');
-          sp.className = 'fld';
-          sp.textContent = text;
-          sp.style.color = color;
-          sp.style.left = (cr.left + 7) + 'px';
-          sp.style.top = (cr.bottom - 13) + 'px';
-          frag.appendChild(sp);
-        };
-        if (S.showVpct && isNum(sideRow.iv_percentile)) {
-          draw(cells[vIdx], 'V' + Math.round(sideRow.iv_percentile * 100) + '%',
-            sideRow.zone_vega === '拥挤区' ? (S.theme === 'light' ? '#c32236' : '#f6465d')
-              : sideRow.zone_vega === '低估区' ? (S.theme === 'light' ? '#0a7a4d' : '#0ecb81') : dim);
-        }
-        if (S.showGpct && isNum(sideRow.gamma_rank)) {
-          draw(cells[gIdx], 'Γ' + Math.round(sideRow.gamma_rank * 100) + '%',
-            sideRow.gamma_rank >= 0.9 ? gold : dim);
-        }
-      }
-    }
-  }
-  D.exited = 'done';
-  host.dataset.dbg = JSON.stringify(D);
-  el.fieldOverlay.textContent = '';
-  el.fieldOverlay.appendChild(frag);
 }
 
 // SPA 导航 / 重渲染 / 主题切换
