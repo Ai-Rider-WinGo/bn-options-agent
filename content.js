@@ -323,12 +323,16 @@
               if (bestD > 28) target = null; // 列宽 ~83px：偏差大说明是平移重复块里的「幽灵格」，宁可不画
             }
             if (!target) return;
+            // 单元格内部是横向 flex，追加块会并排溢出：改为格内右下角绝对定位小字
+            try { if (getComputedStyle(target).position === 'static') target.style.position = 'relative'; } catch (e) { /* 忽略 */ }
             let line = null;
             for (const ch of target.children) if (ch.classList && ch.classList.contains(cls)) line = ch;
             if (!line) {
               line = document.createElement('div');
               line.className = cls;
-              line.style.cssText = 'text-align:right;padding-right:7px;pointer-events:none;white-space:nowrap;';
+              line.style.cssText = 'position:absolute;right:1px;bottom:0;font-size:10px;line-height:12px;font-weight:600;'
+                + 'pointer-events:none;white-space:nowrap;padding:0 2px;border-radius:2px;background:'
+                + (S.theme === 'light' ? 'rgba(255,255,255,.72)' : 'rgba(15,20,26,.6)') + ';';
               target.appendChild(line);
             }
             line.textContent = txt;
