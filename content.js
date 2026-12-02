@@ -53,6 +53,7 @@
     calMonth: null,
     calDay: null,
     posTab: 'hold',
+    snapBySec: new Map(),
     showVpct: false,
     showGpct: false,
     lastHref: location.href,
@@ -132,13 +133,24 @@
   // 行权价单元格：文本命中纯数字，向上不超过 4 层找到 48px 高的单元格
   function strikeCells(sec) {
     const out = [];
+    const SC = { leaf: 0, cls: 0, txt: 0, up: 0, w: 0 };
+    const misses = [];
     const nodes = sec.querySelectorAll('div');
     for (const el of nodes) {
       if (el.children.length) continue;
+      SC.leaf += 1;
       const cls = typeof el.className === 'string' ? el.className : '';
-      if (!cls.includes('t-subtitle2') || !cls.includes('text-PrimaryText')) continue;
+      if (!cls.includes('t-subtitle2') || !cls.includes('text-PrimaryText')) {
+        if (misses.length < 3) misses.push('cls:' + cls.slice(0, 40));
+        continue;
+      }
+      SC.cls += 1;
       const t = (el.textContent || '').trim();
-      if (!/^\d{1,3}(,\d{3})*$/.test(t)) continue;
+      if (!/^\d{1,3}(,\d{3})*$/.test(t)) {
+        if (misses.length < 3) misses.push('txt:' + t.slice(0, 20));
+        continue;
+      }
+      SC.txt += 1;
       let cell = el.parentElement;
       let depth = 0;
       while (cell && depth < 4) {
@@ -147,11 +159,20 @@
         cell = cell.parentElement;
         depth += 1;
       }
-      if (!cell || cell.closest('.zz-badges')) continue;
+      if (!cell || cell.closest('.zz-badges')) {
+        if (misses.length < 3) misses.push('nocell');
+        continue;
+      }
+      SC.up += 1;
       const w = cell.clientWidth;
-      if (w < 90 || w > 170) continue; // 行权价列 ~114px；排除买卖侧的价格格
+      if (w < 90 || w > 170) {
+        if (misses.length < 3) misses.push('w' + w);
+        continue;
+      }
+      SC.w += 1;
       out.push({ cell, strike: Number(t.replace(/,/g, '')), node: el });
     }
+    try { host.dataset.sc = 'leaf' + SC.leaf + '/cls' + SC.cls + '/txt' + SC.txt + '/up' + SC.up + '/w' + SC.w + '|' + misses.join(';').slice(0, 120); } catch (e2) { /* 忽略 */ }
     return out;
   }
 
@@ -240,7 +261,10 @@
     const hit = S.data.get(exp);
     if (!hit) return;
     const byStrike = new Map((hit.d.chain || []).map((r) => [r.strike, r]));
-    for (const { cell, strike } of strikeCells(sec)) {
+    // 快照本区块的行权价单元格：徽标与 V/Γ 覆盖层共用同一份数据，避免两次查询结果不一致
+    const snap = strikeCells(sec);
+    S.snapBySec.set(sec, { cells: snap, exp });
+    for (const { cell, strike } of snap) {
       const row = byStrike.get(strike);
       const key = exp + '|' + strike;
       S.cells.set(key, cell);
@@ -1172,8 +1196,9 @@ root.addEventListener('click', (e) => {
   if (t) { clearTimeout(tipTimer); showTip(t); tipTimer = setTimeout(hideTip, 3000); }
 });
 
-// 列头 V/Γ 开关：捕获阶段拦截，避免触发 Binance 表头排序
-document.addEventListener('click', (e) => {
+// 列头 V/Γ 开关：真实鼠标点击先触发 mousedown——只在 mousedown 拦截并切换一次。
+// （不能同时监听 click：真实点击里 MD+click 会各切换一次，净效果为零。）
+document.addEventListener('mousedown', (e) => {
   const b = e.target && e.target.closest ? e.target.closest('.zz-hbtn') : null;
   if (!b) return;
   e.stopPropagation();
@@ -2746,6 +2771,7 @@ function setExpiryContext(exp, dateStr) {
 }
 
 function scan() {
+  host.dataset.scanN = String((parseInt(host.dataset.scanN || '0', 10) || 0) + 1);
   detectTheme();
   const und = underlyingFromUrl();
   if (!und) return;
@@ -2760,6 +2786,7 @@ function scan() {
     S.selected = null;
     S.iv = null;
     S.report = null;
+    S.snapBySec.clear();
     clearBadges();
     if (!firstLoad) saveChat();
     ensureThread(und);
@@ -2800,18 +2827,38 @@ function scan() {
 // Γ 分位（gamma_rank）画在 Delta 字段下——数值右对齐，标签放左下空白区。
 function renderFieldOverlay() {
   if (!el.fieldOverlay) return;
+  try {
+    renderFieldOverlayInner();
+  } catch (e) {
+    host.dataset.dbgErr = 'OVERLAY ' + String(e && e.message || e).slice(0, 200);
+  }
+}
+
+function renderFieldOverlayInner() {
+  const D = { secs: 0, withData: 0, strikes: 0, drawn: 0, cellsN: 0, exited: null };
+  host.dataset.dbg = JSON.stringify(D);
   const vh = window.innerHeight;
   const frag = document.createDocumentFragment();
   const dim = S.theme === 'light' ? '#5b6675' : '#8a929e';
   const gold = S.theme === 'light' ? '#8a6400' : '#fcd535';
-  for (const sec of sections()) {
+  // 遍历 annotateSection 存下的行权价快照（与徽标同一数据源，绝无两次查询不一致问题）
+  if (!S.snapBySec || !S.snapBySec.size) {
+    D.exited = 'no-snap';
+    host.dataset.dbg = JSON.stringify(D);
+    return;
+  }
+  for (const [sec, snap] of S.snapBySec) {
+    D.secs += 1;
+    if (!sec.isConnected) continue;
     const ds = sectionDate(sec);
     if (!ds) continue;
-    const exp = dateToExp(ds);
+    const exp = snap.exp;
     const hit = S.data.get(exp);
     if (!hit) continue;
     // 列头开关：点 Mark/IV(窄屏) 或 Vega/Gamma(宽屏) 表头，开/关字段分位
+    host.dataset.guard = 'V' + S.showVpct + '/G' + S.showGpct;
     ensureHeaderToggles(sec);
+    host.dataset.guard2 = 'V' + S.showVpct + '/G' + S.showGpct;
     if (!S.showVpct && !S.showGpct) continue;
     const items = [...sec.querySelectorAll('.header-item.market-table-column')];
     if (!items.length) continue;
@@ -2829,8 +2876,11 @@ function renderFieldOverlay() {
     const vP = pickIdx('Vega', 'Mark/IV', N);
     const gP = pickIdx('Gamma', 'Delta', N);
     if (vC < 0 || gC < 0 || vP < 0 || gP < 0) continue;
+    D.vC = vC; D.gC = gC; D.vP = vP; D.gP = gP;
     const byStrike = new Map((hit.d.chain || []).map((r) => [r.strike, r]));
+    // 实时重查行权价单元格：React 每秒重渲染会替换旧节点，不能用快照里的节点引用
     for (const { cell, strike } of strikeCells(sec)) {
+      D.strikes += 1;
       const cellRect = cell.getBoundingClientRect();
       const rowEl = cell.closest('.flex.flex-1');
       if (!rowEl || rowEl.children.length < 3) continue;
@@ -2845,7 +2895,9 @@ function renderFieldOverlay() {
         // 该行这一侧的列单元格：与行权价同一水平带的 market-table-column
         const cells = [...sideEl.querySelectorAll('.market-table-column')]
           .filter((c) => Math.abs(c.getBoundingClientRect().top - cellRect.top) < 8);
+        D.cellsN = Math.max(D.cellsN, cells.length);
         const draw = (cellEl, text, color) => {
+          D.drawn += 1;
           if (!cellEl) return;
           const cr = cellEl.getBoundingClientRect();
           if (cr.width < 40 || cr.bottom < 0 || cr.top > vh) return;
@@ -2869,6 +2921,8 @@ function renderFieldOverlay() {
       }
     }
   }
+  D.exited = 'done';
+  host.dataset.dbg = JSON.stringify(D);
   el.fieldOverlay.textContent = '';
   el.fieldOverlay.appendChild(frag);
 }
