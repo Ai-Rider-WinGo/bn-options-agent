@@ -273,19 +273,31 @@
     };
     const texts = items.map(baseText);
     const N = Math.floor(texts.length / 2);
-    // 宽布局用 Vega/Gamma；窄布局中文是「标记/IV」，英文是 Mark/IV；Gamma 落点退到 Delta
+    // 宽布局用 Vega/Gamma/Theta；窄布局中文是「标记/IV」，英文是 Mark/IV；Gamma 落点退到 Delta
     const pickName = (names) => {
       for (const n of names) if (texts.indexOf(n) >= 0) return n;
       return null;
     };
     const vName = pickName(['Vega', '标记/IV', 'Mark/IV']);
     const gName = pickName(['Gamma', 'Delta']);
-    const vC = vName == null ? -1 : texts.indexOf(vName);
-    const gC = gName == null ? -1 : texts.indexOf(gName);
-    const vP = vName == null ? -1 : texts.indexOf(vName, N) - N;
-    const gP = gName == null ? -1 : texts.indexOf(gName, N) - N;
-    // 每轮先清掉本区块所有 V/Γ 线再逐行重画（React 重建单元格后自修复）
-    for (const ln of sec.querySelectorAll('.zz-vline, .zz-gline')) ln.remove();
+    const dName = pickName(['Delta']);
+    const tName = pickName(['Theta']);
+    const oName = pickName(['持仓量(USDT)', 'OI (USDT)', 'OI(USDT)', '持仓量']);
+    const idxOf = (name) => (name == null ? -1 : texts.indexOf(name));
+    const idxOfP = (name) => (name == null ? -1 : texts.indexOf(name, N) - N);
+    const vC = idxOf(vName), gC = idxOf(gName), dC = idxOf(dName), tC = idxOf(tName), oC = idxOf(oName);
+    const vP = idxOfP(vName), gP = idxOfP(gName), dP = idxOfP(dName), tP = idxOfP(tName), oP = idxOfP(oName);
+    // 每轮先清掉本区块所有轴条/角标再逐行重画（React 重建单元格后自修复；含旧版残留的线类）
+    for (const ln of sec.querySelectorAll('.zz-bars, .zz-chips, .zz-vline, .zz-gline')) ln.remove();
+    const THEME = S.theme === 'light';
+    const PALE = {
+      d: THEME ? 'rgba(59,110,242,.12)' : 'rgba(77,142,255,.15)',
+      t: THEME ? 'rgba(214,40,57,.09)' : 'rgba(246,70,93,.11)',
+      v: THEME ? 'rgba(192,138,0,.12)' : 'rgba(252,213,53,.12)',
+      g: THEME ? 'rgba(176,130,0,.13)' : 'rgba(240,185,11,.14)',
+      o: THEME ? 'rgba(10,122,77,.09)' : 'rgba(14,203,129,.10)',
+    };
+    const DIM = THEME ? '#3c4552' : '#aab4c2';
     for (const { cell, strike } of strikeCells(sec)) {
       const row = byStrike.get(strike);
       const key = exp + '|' + strike;
@@ -295,62 +307,99 @@
       // 左右色条不依赖徽标签名，始终校准（V/Γ 分位由覆盖层绘制）
       ensureStrip(cell, 'call', row.call);
       ensureStrip(cell, 'put', row.put);
-      // V/Γ 分位行：几何对齐注入 —— 目标字段单元格 = top 与行权价格对齐、left 与对应表头对齐的那一个
+      // 分位/占比轴条：几何对齐注入 —— 目标字段单元格 = top 与行权价格对齐、left 与对应表头对齐的那一个
       // （列优先 + 同过期重复渲染，DOM 顺序不可靠，纯几何最稳；区块级先清后画见上方）
       const rowEl = cell.closest('.flex.flex-1');
       if (rowEl && rowEl.children.length >= 3) {
         const cellTop = cell.getBoundingClientRect().top;
         const sides = [
-          { el: rowEl.children[0], row: row.call, vH: vC, gH: gC },
-          { el: rowEl.children[rowEl.children.length - 1], row: row.put, vH: N + vP, gH: N + gP },
+          { el: rowEl.children[0], row: row.call, ix: { v: vC, g: gC, d: dC, t: tC, o: oC } },
+          { el: rowEl.children[rowEl.children.length - 1], row: row.put, ix: { v: N + vP, g: N + gP, d: N + dP, t: N + tP, o: N + oP } },
         ];
         for (const sd of sides) {
           if (!sd.el || !sd.row) continue;
           const sideCells = [...sd.el.querySelectorAll('.market-table-column')];
-          const ensureLine = (hIdx, cls, on, txt, color) => {
+          const locate = (hIdx) => {
             const h = items[hIdx];
-            let target = null;
-            if (on && h) {
-              const hr = h.getBoundingClientRect();
-              const hc = hr.left + hr.width / 2;
-              let bestD = Infinity;
-              for (const c of sideCells) {
-                const r = c.getBoundingClientRect();
-                if (Math.abs(r.top - cellTop) >= 5) continue;
-                const d = Math.abs(r.left + r.width / 2 - hc);
-                if (d < bestD) { bestD = d; target = c; }
-              }
-              if (bestD > 28) target = null; // 列宽 ~83px：偏差大说明是平移重复块里的「幽灵格」，宁可不画
+            if (!h || hIdx < 0) return null;
+            const hr = h.getBoundingClientRect();
+            const hc = hr.left + hr.width / 2;
+            let best = null, bestD = Infinity;
+            for (const c of sideCells) {
+              const r = c.getBoundingClientRect();
+              if (Math.abs(r.top - cellTop) >= 5) continue;
+              const d = Math.abs(r.left + r.width / 2 - hc);
+              if (d < bestD) { bestD = d; best = c; }
             }
-            if (!target) return;
-            // 单元格内部是横向 flex，追加块会并排溢出：改为格内右下角绝对定位小字
-            try { if (getComputedStyle(target).position === 'static') target.style.position = 'relative'; } catch (e) { /* 忽略 */ }
-            let line = null;
-            for (const ch of target.children) if (ch.classList && ch.classList.contains(cls)) line = ch;
-            if (!line) {
-              line = document.createElement('div');
-              line.className = cls;
-              line.style.cssText = 'position:absolute;right:1px;bottom:0;font-size:10px;line-height:12px;font-weight:600;'
-                + 'pointer-events:none;white-space:nowrap;padding:0 2px;border-radius:2px;background:'
-                + (S.theme === 'light' ? 'rgba(255,255,255,.72)' : 'rgba(15,20,26,.6)') + ';';
-              target.appendChild(line);
-            }
-            line.textContent = txt;
-            line.style.color = color;
+            return bestD <= 28 ? best : null; // 列宽 ~83px：偏差大是平移重复块的「幽灵格」，宁可不画
           };
-          if (S.showVpct) {
-            const dim = S.theme === 'light' ? '#3c4552' : '#aab4c2';
-            const color = sd.row.zone_vega === '拥挤区' ? (S.theme === 'light' ? '#c32236' : '#f6465d')
-              : sd.row.zone_vega === '低估区' ? (S.theme === 'light' ? '#0a7a4d' : '#0ecb81') : dim;
-            ensureLine(sd.vH, 'zz-vline', true,
-              'V' + (isNum(sd.row.iv_percentile) ? Math.round(sd.row.iv_percentile * 100) + '%' : '—'), color);
+          const drawMetric = (hIdx, key, pct, label, chipColor) => {
+            const target = locate(hIdx);
+            if (!target) return;
+            try { if (getComputedStyle(target).position === 'static') target.style.position = 'relative'; } catch (e) { /* 忽略 */ }
+            let bars = null, chips = null;
+            for (const ch of target.children) {
+              if (ch.classList.contains('zz-bars')) bars = ch;
+              if (ch.classList.contains('zz-chips')) chips = ch;
+            }
+            if (!bars) {
+              bars = document.createElement('div');
+              bars.className = 'zz-bars';
+              bars.style.cssText = 'position:absolute;left:0;top:0;bottom:0;right:0;overflow:hidden;border-radius:2px;pointer-events:none;';
+              target.insertBefore(bars, target.firstChild);
+            }
+            let bar = bars.querySelector('.zz-bar-' + key);
+            if (!bar) {
+              bar = document.createElement('i');
+              bar.className = 'zz-bar-' + key;
+              bar.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:0;';
+              bars.appendChild(bar);
+            }
+            bar.style.width = (pct > 0 ? 2 : 0) + Math.max(0, Math.min(98, pct)) + '%'; // >0 保底 2% 可见
+            bar.style.background = PALE[key];
+            if (!chips) {
+              chips = document.createElement('div');
+              chips.className = 'zz-chips';
+              chips.style.cssText = 'position:absolute;right:1px;bottom:0;display:flex;gap:2px;align-items:flex-end;pointer-events:none;';
+              target.appendChild(chips);
+            }
+            let chip = chips.querySelector('.zz-chip-' + key);
+            if (!chip) {
+              chip = document.createElement('span');
+              chip.className = 'zz-chip-' + key;
+              chip.style.cssText = 'font-size:10px;line-height:12px;font-weight:600;white-space:nowrap;padding:0 2px;'
+                + 'border-radius:2px;background:' + (THEME ? 'rgba(255,255,255,.72)' : 'rgba(15,20,26,.6)') + ';';
+              chips.appendChild(chip);
+            }
+            chip.textContent = label;
+            chip.style.color = chipColor;
+          };
+          const rr = sd.row;
+          // Δ 敞口（|delta|×100，深实值满格）
+          if (isNum(rr.delta_gauge)) {
+            drawMetric(sd.ix.d, 'd', rr.delta_gauge, 'Δ' + Math.round(rr.delta_gauge) + '%', DIM);
           }
-          if (S.showGpct) {
-            const gold = S.theme === 'light' ? '#8a6400' : '#fcd535';
-            const wall = isNum(sd.row.gamma_rank) && sd.row.gamma_rank >= 0.9;
-            ensureLine(sd.gH, 'zz-gline', true,
-              'Γ' + (isNum(sd.row.gamma_rank) ? Math.round(sd.row.gamma_rank * 100) + '%' : '—'),
-              wall ? gold : (S.theme === 'light' ? '#3c4552' : '#aab4c2'));
+          // Θ 衰减链内分位（|theta| 的 rank，衰减越集中越高）
+          if (isNum(rr.theta_rank)) {
+            drawMetric(sd.ix.t, 't', rr.theta_rank * 100, 'Θ' + Math.round(rr.theta_rank * 100) + '%', DIM);
+          }
+          // V = IV 分位（拥挤/低估着色）
+          if (S.showVpct && isNum(rr.iv_percentile)) {
+            const vColor = rr.zone_vega === '拥挤区' ? (THEME ? '#c32236' : '#f6465d')
+              : rr.zone_vega === '低估区' ? (THEME ? '#0a7a4d' : '#0ecb81') : DIM;
+            drawMetric(sd.ix.v, 'v', rr.iv_percentile * 100,
+              'V' + Math.round(rr.iv_percentile * 100) + '%', vColor);
+          }
+          // Γ = Gamma 链内分位（≥90% 金色）
+          if (S.showGpct && isNum(rr.gamma_rank)) {
+            const wall = rr.gamma_rank >= 0.9;
+            drawMetric(sd.ix.g, 'g', rr.gamma_rank * 100,
+              'Γ' + Math.round(rr.gamma_rank * 100) + '%', wall ? (THEME ? '#8a6400' : '#fcd535') : DIM);
+          }
+          // OI 占比（该合约持仓量 / 同侧该到期合计；<10% 保留一位小数）
+          if (isNum(rr.oi_share)) {
+            drawMetric(sd.ix.o, 'o', rr.oi_share,
+              'OI' + (rr.oi_share >= 10 ? Math.round(rr.oi_share) : rr.oi_share.toFixed(1)) + '%', DIM);
           }
         }
       }
