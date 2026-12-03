@@ -1,17 +1,21 @@
 # bn 期权 Agent（Chrome 插件）
 
-在 **Binance 期权页**上叠加一个分析侧栏：行内 IV/Γ 分位徽标、悬停对照卡、按 Δ/Θ/IV 三要素组织的洞察、持仓复盘（每日盈亏月历 + 逐笔 setup 归因）、BS 定价器、DeepSeek 对话。**只读：不碰账户、不下单、不改页面数据。**
+在 **Binance 期权页**上叠加一个分析侧栏：行内 IV/Γ 分位徽标、五指标百分比轴条、悬停对照卡、按 Δ/Θ/IV 三要素组织的洞察、持仓复盘（每日盈亏月历 + 逐笔 setup 归因）、BS 定价器、DeepSeek 对话。**只读：不碰账户、不下单、不改页面数据。**
+
+当前版本 v0.20.3（[Release](../../releases) 提供打包 zip）。
 
 ![洞察侧栏](screenshots/insight.png)
+
+![链表轴条](screenshots/chain.png)
 
 ## 它能做什么
 
 | 位置 | 能力 |
 |---|---|
 | 行权价行内徽标 | `C低/P低`（IV 链内最低 25%）/ `C拥/P拥`（最高 30%）/ `Γ`（Gamma 前 10%，墙候选）/ `✦`（成交量 ≥3×中位数）；单元格左右色条（左=Call 右=Put，绿低红拥）扫读 |
-| 行权价字段分位 | 页面没有 Vega/Gamma 列，用覆盖层标注：**V 分位**（IV 分位 = Vega 分区，绿=低估红=拥挤）画在 **Mark/IV 字段下方**，**Γ 分位**（gamma 链内排名，≥90% 金色=墙候选）画在 **Delta 字段下方**；随行情刷新自动重绘 |
+| 五指标百分比轴条 | **Δ/Θ/V/Γ/OI** 五个指标以淡色轴条直接填充对应字段单元格（从左缘按占比填充），右下角数值角标：**Δ**=绝对 delta 敞口（深实值满格）、**Θ**=\|theta\| 链内分位、**V**=IV 分位（绿=低估红=拥挤）、**Γ**=gamma 链内排名（≥90% 金色=墙候选）、**OI**=该合约持仓量占同侧该到期合计的百分比；宽布局落在 Vega/Gamma/Theta 真实列，窄布局 V→标记/IV、Γ→Delta 自动回退；V/Γ 由**列头开关**（黄色 V/Γ 小按钮）控制，Δ/Θ/OI 常显；随行情刷新自动重绘 |
 | 悬停行权价 | 结构化对照卡：C/P 结论、IV 位置条、**Γ$/V$ 字段旁标注 Γ/V 分位与分区**、价差、Δ、成交异动标签；「问 agent 这一档」带上下文开聊 |
-| 洞察 | 宏观卡（**美股开盘中/盘前/盘后 + 开收盘倒计时** / 恐贪 / 稳定币 / SPX·NDX·VIX·DXY / 30 日相关性）→ 今日环境检查（Δ/Θ/IV 三行 ✓—✗ + 匹配打法）→ 三要素卡（结论特大红字）→ 期限结构 / 25Δ 偏斜 / IV 异动 / IV 拥挤低估 |
+| 洞察 | 宏观卡（**美股开盘中/盘前/盘后 + 秒级倒计时大钟** / 恐贪 / 稳定币 / SPX·NDX·VIX·DXY / 30 日相关性）→ **中国宏观块**（akshare：上证/沪深300/创业板、USDCNY 中间价、国债10Y、CPI 同比、PMI）→ 今日环境检查（Δ/Θ/IV 三行 ✓—✗ + 匹配打法）→ 三要素卡（结论特大红字）→ 期限结构 / 25Δ 偏斜 / IV 异动 / IV 拥挤低估 |
 | 对话 | 按**期权标的分线程**（ETHUSDT / BTCUSDT…），DeepSeek 结构化输出（结论 + 编号依据 + 风险），回复可一键定位行权价；记录本地持久化 |
 | 持仓 | 持仓 / 盈亏 / 逐笔三个子页签：资金四格（原始权益/总盈利/总手续费/未实现盈亏）、每日盈亏月历（**默认显示最近有成交的月份**，可翻月，点日期筛选逐笔）、逐笔 FIFO 归因 + setup 自动建议（区间/回弹/IV 定价/波段），可人工改标签 |
 | 定价器 | 单合约 BS定价：Mark vs 公平价、IV/现货阶梯、目标价反推、到期盈亏平衡与风险中性概率、自己的全部成交 |
@@ -91,13 +95,26 @@ cd bn-面板目录 && docker compose up -d
 | 端点 | 说明 |
 |---|---|
 | `GET /api/ext/chain?underlying=&expiry=` | Call/Put 合并链：每行 `{strike, call, put}`；每腿字段见「链腿字段」；行级 flags（`iv_rich/iv_cheap/gamma_wall/vol_spike/spread_wide/no_quote`）+ 摘要（`atm/wall/counts/volclock/events/config`） |
-| `GET /api/ext/iv?underlying=&expiry=` | `atm`（IV/微笑/期限/24h 分位、ΔIV 1h/24h）、`term`（各到期 ATM IV）、`skew`（25Δ/10Δ）、`rv`（RV7/RV30/VRP）、`movers`（IV 异动榜）、`fng`、`stables`、`macro`（美股指数 + 30 日相关性） |
+| `GET /api/ext/iv?underlying=&expiry=` | `atm`（IV/微笑/期限/24h 分位、ΔIV 1h/24h）、`term`（各到期 ATM IV）、`skew`（25Δ/10Δ）、`rv`（RV7/RV30/VRP）、`movers`（IV 异动榜）、`fng`、`stables`、`macro`（美股指数 + 30 日相关性）、`macroCn`（中国宏观：A股指数/USDCNY/国债10Y/CPI/PMI，akshare） |
 | `GET /api/ext/review?days=30` | `account/positions/combo`、`daily`（UTC+8 每日 realized+手续费）、`trades`（FIFO 逐笔归因）、`by_setup`、`principal/total_pnl` |
 | `GET /api/ext/price?symbol=&target=` | `mark/bs_market/iv_market/delta/vega/theta`、`iv_ladder/spot_ladder`、`target`（反推 IV/现货/盈亏平衡/概率）、`fills` |
 | `POST /api/ext/chat` | 入参 `{underlying, expiry, symbol?, question, history}` → 出参 `{verdict, points[], risk, actions:[{type:"highlight",symbols[]}]}` |
 | `POST /api/ext/tag` | `{key, setup}` 写入/清除逐笔人工标签（空=恢复自动建议） |
 
-**链腿字段**：`symbol/strike/cp/mark/bid/ask/iv_mid/iv_percentile/zone_vega/gamma_rank/zone_gamma/delta/delta_usd/gamma_usd/vega_usd/theta_usd/tte_year/vol/amount/spread_pct/flags`。
+**链腿字段**：`symbol/strike/cp/mark/bid/ask/iv_mid/iv_percentile/zone_vega/gamma_rank/zone_gamma/delta/delta_usd/gamma_usd/vega_usd/theta_usd/tte_year/vol/amount/spread_pct/flags/delta_gauge/theta_rank/oi_share/oi_usd`（后四个供五指标轴条：`delta_gauge`=|delta|×100、`theta_rank`=|theta| 链内分位 0-1、`oi_share`=OI 占同侧该到期合计的百分比、`oi_usd`=持仓量 USDT）。
+
+## 实机截图
+
+| | |
+|---|---|
+| ![洞察](screenshots/insight.png) | ![持仓](screenshots/positions.png) |
+| 洞察：宏观 + 环境检查 + 三要素 | 持仓：资金四格 + 持仓列表 |
+| ![盈亏月历](screenshots/pnl.png) | ![逐笔归因](screenshots/trades.png) |
+| 盈亏：每日盈亏 + 月历（目标 $200/天） | 逐笔：FIFO 归因 + setup 自动建议可改 |
+| ![定价](screenshots/price.png) | ![对话](screenshots/chat.png) |
+| 定价：BS 定价 + 目标价反推 + 阶梯 | 对话：按标的分线程，结构化输出 |
+| ![报告](screenshots/report.png) | ![配置](screenshots/config.png) |
+| 报告：一键 AI 报告 | 配置：只读 key + DeepSeek key，可测试 |
 
 ## 配置要求
 
