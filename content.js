@@ -2927,38 +2927,51 @@ function setExpiryContext(exp, dateStr) {
     // Constructable stylesheet 走 CSSOM 通道，不受 style-src 限制
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(`
-.bn-pg-evbar{position:fixed;left:0;height:32px;display:flex;align-items:stretch;background:#12080a;border-bottom:1px solid rgba(246,70,93,.25);font-size:12px;z-index:750;color:#eaecef;user-select:none}
+.bn-pg-evbar{position:fixed;left:0;height:38px;display:flex;align-items:stretch;background:#12080a;border-bottom:1px solid rgba(246,70,93,.25);font-size:13.5px;z-index:750;color:#eaecef;user-select:none}
 .bn-pg-evbar.light{background:#fff5f4;border-bottom-color:rgba(214,40,57,.18);color:#1a1d21}
-.bn-pg-evbar .lab{flex:none;display:flex;align-items:center;gap:6px;padding:0 12px;border-right:1px solid rgba(246,70,93,.3);color:#f6465d;font-weight:700;font-size:11.5px;letter-spacing:.08em}
+.bn-pg-evbar .lab{flex:none;display:flex;align-items:center;gap:6px;padding:0 14px;border-right:1px solid rgba(246,70,93,.3);color:#f6465d;font-weight:700;font-size:13px;letter-spacing:.08em}
 .bn-pg-evbar .scroll{flex:1;overflow:hidden;display:flex;align-items:center}
 .bn-pg-evbar .scroll:hover .track{animation-play-state:paused}
 .bn-pg-evbar .track{display:flex;align-items:center;flex:none;animation:bn-pg-mar linear infinite;will-change:transform}
 @keyframes bn-pg-mar{from{transform:translateX(0)}to{transform:translateX(-50%)}}
-.bn-pg-ev{display:flex;align-items:baseline;gap:6px;white-space:nowrap;cursor:default;padding:2px 6px;border-radius:4px;margin:0 14px}
-.bn-pg-ev:hover{background:rgba(246,70,93,.12)}
-.bn-pg-ev .k{color:#f0b90b;font-weight:600}
-.bn-pg-ev .t{color:#eaecef;font-variant-numeric:tabular-nums}
-.bn-pg-ev .cd{color:#f0b90b;font-size:11px;font-variant-numeric:tabular-nums}
+.bn-pg-ev{display:flex;align-items:baseline;gap:7px;white-space:nowrap;cursor:default;padding:3px 8px;border-radius:4px;margin:0 16px}
+.bn-pg-ev:hover{background:rgba(246,70,93,.14)}
+.bn-pg-ev .k{color:#f0b90b;font-weight:700;font-size:14.5px}
+.bn-pg-ev .t{color:#eaecef;font-variant-numeric:tabular-nums;font-size:13px}
+.bn-pg-ev .cd{color:#f0b90b;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.bn-pg-ev.exp .k{color:#53aeff}
+.bn-pg-ev.exp .t{color:#53aeff}
+.bn-pg-ev.exp .cd{color:#53aeff}
+.bn-pg-ev.hol .k{color:#848e9c}
+.bn-pg-ev.hol .t{color:#848e9c}
+.bn-pg-ev.hol .cd{color:#848e9c}
 .bn-pg-ev.hot .k,.bn-pg-ev.hot .t,.bn-pg-ev.hot .cd{color:#f6465d}
-.bn-pg-evbar .sep{width:1px;height:13px;background:rgba(246,70,93,.3);flex:none}
+.bn-pg-ev.hot{background:rgba(246,70,93,.14)}
+.bn-pg-evbar .sep{width:1px;height:15px;background:rgba(246,70,93,.3);flex:none}
+.bn-pg-tip{position:fixed;display:none;z-index:1200;background:#1e2026;border:1px solid #3a4149;border-radius:8px;padding:10px 13px;font-size:12.5px;color:#eaecef;box-shadow:0 8px 24px rgba(0,0,0,.5);pointer-events:none;max-width:340px;line-height:1.5}
+.bn-pg-tip .tk{font-weight:700;font-size:13.5px;color:#fcd535}
+.bn-pg-tip .tr{color:#b7bdc6;margin-top:3px}
+.bn-pg-tip .tr b{color:#eaecef;font-variant-numeric:tabular-nums}
+.bn-pg-tip .tn{color:#848e9c;margin-top:5px;font-size:11.5px}
 .bn-pg-evbar.light .bn-pg-ev .k{color:#b45309}
 .bn-pg-evbar.light .bn-pg-ev .t{color:#1a1d21}
 .bn-pg-evbar.light .bn-pg-ev .cd{color:#b45309}
+.bn-pg-evbar.light .bn-pg-ev.exp .k,.bn-pg-evbar.light .bn-pg-ev.exp .t,.bn-pg-evbar.light .bn-pg-ev.exp .cd{color:#0a66c2}
 .bn-pg-info{position:absolute;right:14px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:1px;z-index:60;font-size:12px;user-select:none}
 .bn-pg-info .chip{display:flex;align-items:baseline;gap:4px;padding:3px 7px;border-radius:4px;white-space:nowrap}
 .bn-pg-info .chip:hover{background:rgba(252,213,53,.08)}
 .bn-pg-info .chip .k{color:#848e9c;font-size:11px}
 .bn-pg-info .chip .v{font-weight:600;font-variant-numeric:tabular-nums;color:#eaecef}
 .bn-pg-info .chip .c{font-size:11px;font-variant-numeric:tabular-nums}
-.bn-pg-us{display:flex;align-items:center;gap:6px;padding:3px 10px;margin-right:6px;border-radius:5px;border:1px solid rgba(240,185,11,.22);background:rgba(240,185,11,.07)}
-.bn-pg-us .lamp{width:7px;height:7px;border-radius:50%;flex:none;background:#f0b90b;box-shadow:0 0 5px rgba(240,185,11,.7)}
-.bn-pg-us .lamp.on{background:#0ecb81;box-shadow:0 0 5px rgba(14,203,129,.7)}
-.bn-pg-us .st{color:#b7bdc6;font-size:11.5px}
-.bn-pg-us .clk{font-weight:700;font-size:13.5px;color:#f0b90b;font-variant-numeric:tabular-nums;letter-spacing:.02em}
-.bn-pg-us .to{font-size:10px;color:#848e9c}
+.bn-pg-us{display:flex;align-items:center;gap:9px;padding:5px 16px;margin-right:8px;border-radius:6px;border:1px solid rgba(240,185,11,.28);background:rgba(240,185,11,.09)}
+.bn-pg-us .lamp{width:9px;height:9px;border-radius:50%;flex:none;background:#f0b90b;box-shadow:0 0 6px rgba(240,185,11,.8)}
+.bn-pg-us .lamp.on{background:#0ecb81;box-shadow:0 0 6px rgba(14,203,129,.8)}
+.bn-pg-us .st{color:#d1d4da;font-size:13.5px;font-weight:600}
+.bn-pg-us .clk{font-weight:700;font-size:20px;color:#f0b90b;font-variant-numeric:tabular-nums;letter-spacing:.03em}
+.bn-pg-us .to{font-size:11.5px;color:#848e9c}
 .bn-pg-info .more{position:relative;font-size:11px;color:#848e9c;padding:3px 8px;cursor:default;border-radius:4px;flex:none}
 .bn-pg-info .more:hover{color:#fcd535;background:rgba(252,213,53,.08)}
-.bn-pg-pop{display:none;position:absolute;top:28px;right:0;width:470px;background:#1e2026;border:1px solid #2b3139;border-radius:8px;padding:14px;box-shadow:0 8px 24px rgba(0,0,0,.45);z-index:99;color:#eaecef}
+.bn-pg-pop{display:none;position:absolute;top:30px;right:0;width:470px;background:#1e2026;border:1px solid #3a4149;border-radius:8px;padding:14px;box-shadow:0 10px 28px rgba(0,0,0,.55);z-index:1300;color:#eaecef}
 .bn-pg-info .more:hover .bn-pg-pop{display:block}
 .bn-pg-pop .g{margin-bottom:12px}
 .bn-pg-pop .g:last-child{margin-bottom:0}
@@ -3000,19 +3013,46 @@ function setExpiryContext(exp, dateStr) {
     bar.style.right = (S.collapsed ? 0 : S.width + 12) + 'px';
     const app = document.getElementById('__APP');
     if (app) app.style.marginTop = '32px';
-    // 内容：仅事件（签名变化才重建，避免打断滚动动画）
+    // 内容：仅事件（签名变化才重建，避免打断滚动动画）；按重要性分类配色
     const evs = (d && d.events) || [];
     const sig = evs.map((e) => e.dt + e.name).join('|');
     const track = bar.querySelector('.track');
     if (track && track.dataset.sig !== sig) {
       track.dataset.sig = sig;
-      const items = evs.length ? evs.map((e) =>
-        `<span class="bn-pg-ev" data-dt="${esc(e.dt || '')}"><span class="k">${esc(e.name || '事件')}</span><span class="t">${esc(e.dt || '')}</span><span class="cd">—</span></span><span class="sep"></span>`
-      ) : '<span class="bn-pg-ev"><span class="k">暂无事件数据</span></span>';
+      const clsOf = (nm) => /到期|交割/.test(nm) ? 'bn-pg-ev exp' : /休市|假期|假日/.test(nm) ? 'bn-pg-ev hol' : 'bn-pg-ev';
+      const items = evs.length ? evs.map((e) => {
+        const nm = e.name || '事件';
+        return `<span class="${clsOf(nm)}" data-dt="${esc(e.dt || '')}" data-nm="${esc(nm)}" data-note="${esc(e.note || '')}"><span class="k">${esc(nm)}</span><span class="t">${esc(e.dt || '')}</span><span class="cd">—</span></span><span class="sep"></span>`;
+      }) : '<span class="bn-pg-ev"><span class="k">暂无事件数据</span></span>';
       track.innerHTML = items + items; // 两份内容无缝循环
       track.style.animationDuration = Math.max(30, Math.round((track.scrollWidth || 2000) / 2 / 40)) + 's';
+      pgTipInit();
       pgEvTick();
     }
+  }
+
+  // 事件详情卡：悬停具体事件时显示 名称/时间/倒计时/说明
+  let pgTip = null;
+  function pgTipInit() {
+    if (pgTip) return;
+    pgTip = document.createElement('div');
+    pgTip.className = 'bn-pg-tip';
+    document.body.appendChild(pgTip);
+    document.addEventListener('mouseover', (e) => {
+      const ev = e.target && e.target.closest ? e.target.closest('#bn-pg-evbar .bn-pg-ev') : null;
+      if (!ev) { pgTip.style.display = 'none'; return; }
+      const cd = ev.querySelector('.cd');
+      pgTip.innerHTML = `<div class="tk">${esc(ev.dataset.nm || '事件')}</div>`
+        + `<div class="tr">时间 <b>${esc(ev.dataset.dt || '')}</b></div>`
+        + `<div class="tr">倒计时 <b>${esc(cd ? cd.textContent : '')}</b></div>`
+        + (ev.dataset.note ? `<div class="tn">${esc(ev.dataset.note)}</div>` : '');
+      pgTip.style.display = 'block';
+      const r = ev.getBoundingClientRect();
+      const tw = pgTip.getBoundingClientRect().width || 280;
+      let left = Math.max(10, Math.min(r.left, innerWidth - tw - 14));
+      pgTip.style.left = left + 'px';
+      pgTip.style.top = (r.bottom + 6) + 'px';
+    });
   }
 
   function pgEvTick() {
@@ -3068,12 +3108,12 @@ function setExpiryContext(exp, dateStr) {
       anchor.appendChild(board);
     }
     if (anchorMode === 'filter') {
-      // 行内右上空白（让开最右侧的 ⚙ 图标）
+      // 行内右上空白（让开最右侧的 ⚙ 图标）；板 z 提高让「更多」浮层盖过 sticky 链表头
       if (getComputedStyle(anchor).position === 'static') anchor.style.position = 'relative';
       board.style.top = '50%';
       board.style.right = '150px';
       board.style.transform = 'translateY(-50%)';
-      board.style.zIndex = '60';
+      board.style.zIndex = '1300';
       delete board.dataset.stickyMode;
     } else if (sec) {
       // 兜底：标题行右侧，右移避开原生文字；z 抬到 sticky 之上
