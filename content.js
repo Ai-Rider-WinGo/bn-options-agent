@@ -3005,22 +3005,57 @@ function setExpiryContext(exp, dateStr) {
     return isNum(x) ? `<span class="c ${x < 0 ? 'dn' : 'up'}">${x >= 0 ? '+' : ''}${x.toFixed(2)}%</span>` : '';
   }
 
-  // 右侧浮动面板宽度（下单面板/订单簿滑出时事件条与信息板要给它让位）
+  // 下单面板宽度：文本探测——面板必有「订单簿」字样；沿祖先找定位根，找不到按元素左缘。
+  // （结构假设不可靠：真实面板可能嵌在全宽 fixed 容器里）
   function pgPanelW() {
-    let w = 0;
-    for (const el of document.querySelectorAll('body *')) {
-      if (el.id === 'bn-agent-host' || (el.closest && el.closest('#bn-agent-host'))) continue;
-      if (el.id && String(el.id).indexOf('bn-pg-') === 0) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width < 180 || r.width > 700 || r.height < 300) continue;
-      if (r.left < innerWidth * 0.45 || r.right > innerWidth + 40) continue;
-      const cs = getComputedStyle(el);
-      if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
-      if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) continue;
-      if (!/订单簿|买入/.test(el.textContent || '')) continue;
-      w = Math.max(w, Math.round(innerWidth - r.left));
+    const hit = [...document.querySelectorAll('div')].find((e) => {
+      const r = e.getBoundingClientRect();
+      if (r.width < 180 || r.width > 700 || r.height < 260 || r.left < innerWidth * 0.4) return false;
+      const t = e.textContent || '';
+      return /订单簿/.test(t) && t.length < 8000;
+    });
+    if (!hit) return 0;
+    let a = hit;
+    while (a && a !== document.body) {
+      const cs = getComputedStyle(a);
+      if (cs.position === 'fixed' || cs.position === 'absolute' || cs.position === 'sticky') {
+        return Math.min(700, Math.round(innerWidth - a.getBoundingClientRect().left));
+      }
+      a = a.parentElement;
     }
-    return Math.min(w, 700);
+    return Math.min(700, Math.round(innerWidth - hit.getBoundingClientRect().left));
+  }
+
+  // 右侧净空探测：在视口高度 y 处从右往左逐点 elementFromPoint，
+  // 跳过自己的元素，遇到 Binance 浮层（下单面板等）即返回其左缘——
+  // 以最终渲染结果为准，不依赖面板的 DOM 结构，任何形式浮层都能测到
+  function pgClearRightInset(y) {
+    const base = S.collapsed ? 0 : S.width + 12;
+    const dbg = [];
+    for (let x = innerWidth - base - 6; x > 320; x -= 20) {
+      const el = document.elementFromPoint(x, y);
+      if (!el) { if (dbg.length < 3) dbg.push(x + ':null'); continue; }
+      if (el.id === 'bn-pg-evbar' || el.closest && (el.closest('#bn-pg-evbar') || el.closest('.bn-pg-info') || el.closest('#bn-agent-host'))) { if (dbg.length < 3) dbg.push(x + ':own'); continue; }
+      let a = el;
+      while (a && a !== document.body) {
+        const cs = getComputedStyle(a);
+        if (cs.position === 'fixed' || cs.position === 'absolute') {
+          const w = a.getBoundingClientRect().width;
+          if (w >= 180 && w <= 720) {
+            try { document.getElementById('bn-agent-host').dataset.pgProbe = 'y' + Math.round(y) + ' ' + dbg.join(',') + ' HIT@' + x + ' ' + (a.id || String(a.className).slice(0, 24)) + ' w' + Math.round(w); } catch (e) { /* 忽略 */ }
+            return Math.round(innerWidth - a.getBoundingClientRect().left);
+          }
+          if (dbg.length < 3) dbg.push(x + ':brk' + Math.round(w));
+          break;
+        }
+        a = a.parentElement;
+      }
+      if (dbg.length < 3) dbg.push(x + ':clear(' + (el.id || String(el.className).slice(0, 20)) + ')');
+      try { document.getElementById('bn-agent-host').dataset.pgProbe = 'y' + Math.round(y) + ' ' + dbg.join(','); } catch (e) { /* 忽略 */ }
+      return Math.round(innerWidth - x) + 20;
+    }
+    try { document.getElementById('bn-agent-host').dataset.pgProbe = 'y' + Math.round(y) + ' exhaust'; } catch (e) { /* 忽略 */ }
+    return base;
   }
 
   // 顶部事件流条：fixed @ 页面最顶，#__APP 整体下移 32px 让位（不遮挡标的物行情行）
@@ -3036,7 +3071,8 @@ function setExpiryContext(exp, dateStr) {
     }
     bar.classList.toggle('light', S.theme === 'light');
     bar.style.top = '0px';
-    bar.style.right = ((S.collapsed ? 0 : S.width + 12) + pgPanelW()) + 'px';
+    const panelW = Math.max(pgPanelW(), pgClearRightInset(19) - (S.collapsed ? 0 : S.width + 12), 0);
+    bar.style.right = ((S.collapsed ? 0 : S.width + 12) + panelW) + 'px';
     bar.classList.toggle('nn', bar.clientWidth > 0 && bar.clientWidth < 640);
     const app = document.getElementById('__APP');
     if (app) app.style.marginTop = Math.max(32, bar.offsetHeight || 38) + 'px';
@@ -3128,13 +3164,15 @@ function setExpiryContext(exp, dateStr) {
     }
     // 清掉别的 .bn-pg-info（历史残留双显示 + 时钟 id 冲突）
     document.querySelectorAll('.bn-pg-info').forEach((old) => { if (old !== board) old.remove(); });
-    // 定位：y 对齐筛选带中心（页面坐标，滚动时随扫描重算）；x 右缘让开 ⚙、侧栏与下单面板
-    const ins = (S.collapsed ? 0 : S.width + 12) + 165 + pgPanelW();
+    // 定位：y 对齐筛选带中心（页面坐标，滚动时随扫描重算）；x 右缘按该高度的
+    // 实际净空（下单面板等浮层双信号：文本探测 + 像素探测取大者）+ ⚙/侧栏留白
+    const ins = Math.max(pgPanelW(), pgClearRightInset(bandY - scrollY + bandH / 2) - (S.collapsed ? 0 : S.width + 12), 0) + (S.collapsed ? 0 : S.width + 12) + 165;
     board.style.top = (bandY + bandH / 2) + 'px';
     board.style.right = ins + 'px';
     board.style.transform = 'translateY(-50%)';
     board.style.zIndex = '1300';
     board.classList.toggle('light', S.theme === 'light');
+    try { document.getElementById('bn-agent-host').dataset.pgIns = String(ins); } catch (e) { /* 忽略 */ }
     // 响应式：可用宽 = 视口 − 右侧合计 − 复选框区；量测放不下再按优先级逐个收起 chip
     const avail = Math.max(280, innerWidth - ins - (zoneLeft + 24));
     board.style.maxWidth = avail + 'px';
