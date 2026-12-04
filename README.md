@@ -1,8 +1,8 @@
 # bn 期权 Agent（Chrome 插件）
 
-在 **Binance 期权页**上叠加一个分析侧栏：行内 IV/Γ 分位徽标、五指标百分比轴条、悬停对照卡、按 Δ/Θ/IV 三要素组织的洞察、持仓复盘（每日盈亏月历 + 逐笔 setup 归因）、BS 定价器、DeepSeek 对话。**只读：不碰账户、不下单、不改页面数据。**
+在 **Binance 期权页**上叠加一个分析侧栏 + 页面级信息条：行内 IV/Γ 分位徽标、五指标百分比轴条、顶部事件流滚动条、导航栏宏观信息板、可拖动三要素评估浮窗、悬停对照卡、按 Δ/Θ/IV 三要素组织的洞察、持仓复盘（每日盈亏月历 + 逐笔 setup 归因）、BS 定价器、DeepSeek 对话。**只读：不碰账户、不下单、不改页面数据。**
 
-当前版本 v0.20.3（[Release](../../releases) 提供打包 zip）。
+当前版本 v0.22.0（[Release](../../releases) 提供打包 zip）。
 
 ![洞察侧栏](screenshots/insight.png)
 
@@ -12,6 +12,9 @@
 
 | 位置 | 能力 |
 |---|---|
+| 顶部事件流条 | 32→38px 横向滚动条（悬停暂停），只滚**时间性内容**：非农 / FOMC / CPI / PCE / 到期交割，每条带实时倒计时；按重要性配色（24h 内红底、宏观琥珀、到期/交割蓝、假日灰）；悬停事件弹详情卡（名称/时间/倒计时/说明） |
+| 导航栏信息板 | 注入顶部导航「更多」之后的空白区（随 header 布局自适应任意屏幕尺寸）：美股状态灯 + **秒级开盘倒计时**、恐贪、VIX、上证、USDCNY、**最近事件倒计时**；「宏观 ▾」悬停出完整网格（美股 4 指数 / 中国 7 项 / 加密情绪）；面板放不下时按优先级自动收起 chip，宏观与倒计时永不隐藏 |
+| 三要素评估浮窗 | 侧栏「⇱ 浮窗」打开，**可拖动**（位置记忆）：三根立体竖柱（Δ 净敞口 / Θ 损耗占比 / IV−RV30）按幅度填充 + 状态 badge，四项明细（DTE 阶段 / ATM Δ / 打平需现货 / ATM IV+24h 分位），匹配打法结论；与洞察页同口径 |
 | 行权价行内徽标 | `C低/P低`（IV 链内最低 25%）/ `C拥/P拥`（最高 30%）/ `Γ`（Gamma 前 10%，墙候选）/ `✦`（成交量 ≥3×中位数）；单元格左右色条（左=Call 右=Put，绿低红拥）扫读 |
 | 五指标百分比轴条 | **Δ/Θ/V/Γ/OI** 五个指标以淡色轴条直接填充对应字段单元格（从左缘按占比填充），右下角数值角标：**Δ**=绝对 delta 敞口（深实值满格）、**Θ**=\|theta\| 链内分位、**V**=IV 分位（绿=低估红=拥挤）、**Γ**=gamma 链内排名（≥90% 金色=墙候选）、**OI**=该合约持仓量占同侧该到期合计的百分比；宽布局落在 Vega/Gamma/Theta 真实列，窄布局 V→标记/IV、Γ→Delta 自动回退；V/Γ 由**列头开关**（黄色 V/Γ 小按钮）控制，Δ/Θ/OI 常显；随行情刷新自动重绘 |
 | 悬停行权价 | 结构化对照卡：C/P 结论、IV 位置条、**Γ$/V$ 字段旁标注 Γ/V 分位与分区**、价差、Δ、成交异动标签；「问 agent 这一档」带上下文开聊 |
@@ -94,7 +97,7 @@ cd bn-面板目录 && docker compose up -d
 
 | 端点 | 说明 |
 |---|---|
-| `GET /api/ext/chain?underlying=&expiry=` | Call/Put 合并链：每行 `{strike, call, put}`；每腿字段见「链腿字段」；行级 flags（`iv_rich/iv_cheap/gamma_wall/vol_spike/spread_wide/no_quote`）+ 摘要（`atm/wall/counts/volclock/events/config`） |
+| `GET /api/ext/chain?underlying=&expiry=` | Call/Put 合并链：每行 `{strike, call, put}`；每腿字段见「链腿字段」；行级 flags（`iv_rich/iv_cheap/gamma_wall/vol_spike/spread_wide/no_quote`）+ 摘要（`atm/wall/counts/volclock/events/config`）。**`events` 最多 8 条**（`{name, dt, note, seconds}`，供事件流条与临近倒计时） |
 | `GET /api/ext/iv?underlying=&expiry=` | `atm`（IV/微笑/期限/24h 分位、ΔIV 1h/24h）、`term`（各到期 ATM IV）、`skew`（25Δ/10Δ）、`rv`（RV7/RV30/VRP）、`movers`（IV 异动榜）、`fng`、`stables`、`macro`（美股指数 + 30 日相关性）、`macroCn`（中国宏观：A股指数/USDCNY/国债10Y/CPI/PMI，akshare） |
 | `GET /api/ext/review?days=30` | `account/positions/combo`、`daily`（UTC+8 每日 realized+手续费）、`trades`（FIFO 逐笔归因）、`by_setup`、`principal/total_pnl` |
 | `GET /api/ext/price?symbol=&target=` | `mark/bs_market/iv_market/delta/vega/theta`、`iv_ladder/spot_ladder`、`target`（反推 IV/现货/盈亏平衡/概率）、`fills` |
@@ -107,14 +110,16 @@ cd bn-面板目录 && docker compose up -d
 
 | | |
 |---|---|
-| ![洞察](screenshots/insight.png) | ![持仓](screenshots/positions.png) |
-| 洞察：宏观 + 环境检查 + 三要素 | 持仓：资金四格 + 持仓列表 |
+| ![洞察](screenshots/insight.png) | ![信息条与浮窗](screenshots/tfwin.png) |
+| 洞察：宏观 + 环境检查 + 三要素 | 顶部事件流条 + 导航栏信息板 + 三要素浮窗 |
 | ![盈亏月历](screenshots/pnl.png) | ![逐笔归因](screenshots/trades.png) |
 | 盈亏：每日盈亏 + 月历（目标 $200/天） | 逐笔：FIFO 归因 + setup 自动建议可改 |
-| ![定价](screenshots/price.png) | ![对话](screenshots/chat.png) |
-| 定价：BS 定价 + 目标价反推 + 阶梯 | 对话：按标的分线程，结构化输出 |
-| ![报告](screenshots/report.png) | ![配置](screenshots/config.png) |
-| 报告：一键 AI 报告 | 配置：只读 key + DeepSeek key，可测试 |
+| ![持仓](screenshots/positions.png) | ![定价](screenshots/price.png) |
+| 持仓：资金四格 + 持仓列表 | 定价：BS 定价 + 目标价反推 + 阶梯 |
+| ![对话](screenshots/chat.png) | ![报告](screenshots/report.png) |
+| 对话：按标的分线程，结构化输出 | 报告：一键 AI 报告 |
+| ![配置](screenshots/config.png) | |
+| 配置：只读 key + DeepSeek key，可测试 | |
 
 ## 配置要求
 
