@@ -2952,6 +2952,9 @@ function setExpiryContext(exp, dateStr) {
 .bn-pg-info.t3 .chip[data-p="3"],.bn-pg-info.t3 .chip[data-p="4"]{display:none}
 .bn-pg-info.t2 .chip[data-p="2"],.bn-pg-info.t2 .chip[data-p="3"],.bn-pg-info.t2 .chip[data-p="4"]{display:none}
 .bn-pg-info.t1 .chip{display:none}
+.bn-pg-info.sn .bn-pg-us .clk{font-size:15px}
+.bn-pg-info.sn .bn-pg-us{padding:3px 10px;gap:5px}
+.bn-pg-info.sn .bn-pg-us .to{display:none}
 .bn-pg-evbar .sep{width:1px;height:15px;background:rgba(246,70,93,.3);flex:none}
 .bn-pg-tip{position:fixed;display:none;z-index:1200;background:#1e2026;border:1px solid #3a4149;border-radius:8px;padding:10px 13px;font-size:12.5px;color:#eaecef;box-shadow:0 8px 24px rgba(0,0,0,.5);pointer-events:none;max-width:340px;line-height:1.5}
 .bn-pg-tip .tk{font-weight:700;font-size:13.5px;color:#fcd535}
@@ -2968,7 +2971,7 @@ function setExpiryContext(exp, dateStr) {
 .bn-pg-info .chip .k{color:#848e9c;font-size:11px}
 .bn-pg-info .chip .v{font-weight:600;font-variant-numeric:tabular-nums;color:#eaecef}
 .bn-pg-info .chip .c{font-size:11px;font-variant-numeric:tabular-nums}
-.bn-pg-us{display:flex;align-items:center;gap:9px;padding:5px 16px;margin-right:8px;border-radius:6px;border:1px solid rgba(240,185,11,.28);background:rgba(240,185,11,.09)}
+.bn-pg-us{display:flex;align-items:center;gap:9px;padding:5px 16px;margin-right:8px;border-radius:6px;border:1px solid rgba(240,185,11,.28);background:rgba(240,185,11,.09);white-space:nowrap}
 .bn-pg-us .lamp{width:9px;height:9px;border-radius:50%;flex:none;background:#f0b90b;box-shadow:0 0 6px rgba(240,185,11,.8)}
 .bn-pg-us .lamp.on{background:#0ecb81;box-shadow:0 0 6px rgba(14,203,129,.8)}
 .bn-pg-us .st{color:#d1d4da;font-size:13.5px;font-weight:600}
@@ -3002,6 +3005,24 @@ function setExpiryContext(exp, dateStr) {
     return isNum(x) ? `<span class="c ${x < 0 ? 'dn' : 'up'}">${x >= 0 ? '+' : ''}${x.toFixed(2)}%</span>` : '';
   }
 
+  // 右侧浮动面板宽度（下单面板/订单簿滑出时事件条与信息板要给它让位）
+  function pgPanelW() {
+    let w = 0;
+    for (const el of document.querySelectorAll('body *')) {
+      if (el.id === 'bn-agent-host' || (el.closest && el.closest('#bn-agent-host'))) continue;
+      if (el.id && String(el.id).indexOf('bn-pg-') === 0) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 180 || r.width > 700 || r.height < 300) continue;
+      if (r.left < innerWidth * 0.45 || r.right > innerWidth + 40) continue;
+      const cs = getComputedStyle(el);
+      if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
+      if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) continue;
+      if (!/订单簿|买入/.test(el.textContent || '')) continue;
+      w = Math.max(w, Math.round(innerWidth - r.left));
+    }
+    return Math.min(w, 700);
+  }
+
   // 顶部事件流条：fixed @ 页面最顶，#__APP 整体下移 32px 让位（不遮挡标的物行情行）
   function ensurePageBar(d) {
     pgStyle();
@@ -3015,7 +3036,7 @@ function setExpiryContext(exp, dateStr) {
     }
     bar.classList.toggle('light', S.theme === 'light');
     bar.style.top = '0px';
-    bar.style.right = (S.collapsed ? 0 : S.width + 12) + 'px';
+    bar.style.right = ((S.collapsed ? 0 : S.width + 12) + pgPanelW()) + 'px';
     bar.classList.toggle('nn', bar.clientWidth > 0 && bar.clientWidth < 640);
     const app = document.getElementById('__APP');
     if (app) app.style.marginTop = Math.max(32, bar.offsetHeight || 38) + 'px';
@@ -3107,17 +3128,16 @@ function setExpiryContext(exp, dateStr) {
     }
     // 清掉别的 .bn-pg-info（历史残留双显示 + 时钟 id 冲突）
     document.querySelectorAll('.bn-pg-info').forEach((old) => { if (old !== board) old.remove(); });
-    // 定位：y 对齐筛选带中心（页面坐标，滚动时随扫描重算）；x 右缘让开 ⚙ 图标与侧栏
-    const ins = (S.collapsed ? 0 : S.width + 12) + 165;
+    // 定位：y 对齐筛选带中心（页面坐标，滚动时随扫描重算）；x 右缘让开 ⚙、侧栏与下单面板
+    const ins = (S.collapsed ? 0 : S.width + 12) + 165 + pgPanelW();
     board.style.top = (bandY + bandH / 2) + 'px';
     board.style.right = ins + 'px';
     board.style.transform = 'translateY(-50%)';
     board.style.zIndex = '1300';
     board.classList.toggle('light', S.theme === 'light');
-    // 响应式：可用宽 = 视口 − 侧栏 − ⚙/右留白 − 复选框区；量测放不下再按优先级逐个收起 chip
+    // 响应式：可用宽 = 视口 − 右侧合计 − 复选框区；量测放不下再按优先级逐个收起 chip
     const avail = Math.max(280, innerWidth - ins - (zoneLeft + 24));
     board.style.maxWidth = avail + 'px';
-    board.style.overflow = 'hidden';
     const iv = S.iv && !S.iv.error ? S.iv : null;
     const fng = (iv && iv.fng) || {};
     const mac = (iv && iv.macro) || {};
@@ -3174,6 +3194,8 @@ function setExpiryContext(exp, dateStr) {
   // 量测收敛：板子放不下时按 data-p 从低到高逐个收起 chip（「更多」和美股块永远保留）
   function pgFitChips(board) {
     if (!board || !board.isConnected) return;
+    // 极窄档：缩小时钟并隐藏「距开盘」，保证美股块 + 更多 仍放得下
+    board.classList.toggle('sn', board.clientWidth > 0 && board.clientWidth < 340);
     const chips = [...board.querySelectorAll('.chip')].sort((a, b) => (+b.dataset.p || 0) - (+a.dataset.p || 0));
     for (const c of chips) { if (board.scrollWidth <= board.clientWidth + 1) break; c.style.display = 'none'; }
     // 收起后空间富余则按优先级放回
