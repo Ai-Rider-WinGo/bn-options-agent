@@ -2947,6 +2947,11 @@ function setExpiryContext(exp, dateStr) {
 .bn-pg-ev.hol .cd{color:#848e9c}
 .bn-pg-ev.hot .k,.bn-pg-ev.hot .t,.bn-pg-ev.hot .cd{color:#f6465d}
 .bn-pg-ev.hot{background:rgba(246,70,93,.14)}
+.bn-pg-evbar.nn .lab{display:none}
+.bn-pg-info.t4 .chip[data-p="4"]{display:none}
+.bn-pg-info.t3 .chip[data-p="3"],.bn-pg-info.t3 .chip[data-p="4"]{display:none}
+.bn-pg-info.t2 .chip[data-p="2"],.bn-pg-info.t2 .chip[data-p="3"],.bn-pg-info.t2 .chip[data-p="4"]{display:none}
+.bn-pg-info.t1 .chip{display:none}
 .bn-pg-evbar .sep{width:1px;height:15px;background:rgba(246,70,93,.3);flex:none}
 .bn-pg-tip{position:fixed;display:none;z-index:1200;background:#1e2026;border:1px solid #3a4149;border-radius:8px;padding:10px 13px;font-size:12.5px;color:#eaecef;box-shadow:0 8px 24px rgba(0,0,0,.5);pointer-events:none;max-width:340px;line-height:1.5}
 .bn-pg-tip .tk{font-weight:700;font-size:13.5px;color:#fcd535}
@@ -2971,12 +2976,12 @@ function setExpiryContext(exp, dateStr) {
 .bn-pg-us .to{font-size:11.5px;color:#848e9c}
 .bn-pg-info .more{position:relative;font-size:11px;color:#848e9c;padding:3px 8px;cursor:default;border-radius:4px;flex:none}
 .bn-pg-info .more:hover{color:#fcd535;background:rgba(252,213,53,.08)}
-.bn-pg-pop{display:none;position:absolute;top:30px;right:0;width:470px;background:#1e2026;border:1px solid #3a4149;border-radius:8px;padding:14px;box-shadow:0 10px 28px rgba(0,0,0,.55);z-index:1300;color:#eaecef}
+.bn-pg-pop{display:none;position:absolute;top:30px;right:0;width:min(470px,88vw);background:#1e2026;border:1px solid #3a4149;border-radius:8px;padding:14px;box-shadow:0 10px 28px rgba(0,0,0,.55);z-index:1300;color:#eaecef}
 .bn-pg-info .more:hover .bn-pg-pop{display:block}
 .bn-pg-pop .g{margin-bottom:12px}
 .bn-pg-pop .g:last-child{margin-bottom:0}
 .bn-pg-pop .gt{font-size:10.5px;color:#848e9c;letter-spacing:.1em;margin-bottom:7px}
-.bn-pg-pop .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.bn-pg-pop .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:7px}
 .bn-pg-pop .it{background:#181a20;border:1px solid #2b3139;border-radius:6px;padding:6px 9px}
 .bn-pg-pop .it .k{font-size:10.5px;color:#848e9c}
 .bn-pg-pop .it .v{font-size:13px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums;color:#eaecef}
@@ -3011,8 +3016,9 @@ function setExpiryContext(exp, dateStr) {
     bar.classList.toggle('light', S.theme === 'light');
     bar.style.top = '0px';
     bar.style.right = (S.collapsed ? 0 : S.width + 12) + 'px';
+    bar.classList.toggle('nn', bar.clientWidth > 0 && bar.clientWidth < 640);
     const app = document.getElementById('__APP');
-    if (app) app.style.marginTop = '32px';
+    if (app) app.style.marginTop = Math.max(32, bar.offsetHeight || 38) + 'px';
     // 内容：仅事件（签名变化才重建，避免打断滚动动画）；按重要性分类配色
     const evs = (d && d.events) || [];
     const sig = evs.map((e) => e.dt + e.name).join('|');
@@ -3108,13 +3114,19 @@ function setExpiryContext(exp, dateStr) {
       anchor.appendChild(board);
     }
     if (anchorMode === 'filter') {
-      // 行内右上空白（让开最右侧的 ⚙ 图标）；板 z 提高让「更多」浮层盖过 sticky 链表头
+      // 行内右上空白（让开左侧复选框 ~400px 与最右 ⚙ ~180px）；板 z 提高让「更多」浮层盖过 sticky 链表头
       if (getComputedStyle(anchor).position === 'static') anchor.style.position = 'relative';
       board.style.top = '50%';
       board.style.right = '150px';
       board.style.transform = 'translateY(-50%)';
       board.style.zIndex = '1300';
       delete board.dataset.stickyMode;
+      // 响应式：按可用宽度分档收敛 chips（t4 起逐级隐藏，t1 只剩美股块）
+      const avail = Math.max(250, anchor.clientWidth - 545);
+      board.style.maxWidth = avail + 'px';
+      board.style.overflow = 'hidden';
+      const tier = avail >= 700 ? '' : avail >= 580 ? 't4' : avail >= 470 ? 't3' : avail >= 380 ? 't2' : 't1';
+      for (const t of ['t1', 't2', 't3', 't4']) board.classList.toggle(t, tier === t);
     } else if (sec) {
       // 兜底：标题行右侧，右移避开原生文字；z 抬到 sticky 之上
       const secR = sec.getBoundingClientRect();
@@ -3143,7 +3155,7 @@ function setExpiryContext(exp, dateStr) {
       corr.value, cnIdx['上证指数'] && cnIdx['上证指数'].price, cn.usdcny, cn.bond10y, cn.cpi_yoy, cn.pmi_mfg].join('|');
     if (board.dataset.sig === sig) return;
     board.dataset.sig = sig;
-    const chip = (k, v) => `<span class="chip"><span class="k">${k}</span>${v}</span>`;
+    const chip = (k, v, p) => `<span class="chip"${p ? ` data-p="${p}"` : ''}><span class="k">${k}</span>${v}</span>`;
     const it = (k, v, s) => `<div class="it"><div class="k">${k}</div><div class="v">${v}${s || ''}</div></div>`;
     let html = '';
     if (us) {
@@ -3151,11 +3163,11 @@ function setExpiryContext(exp, dateStr) {
     }
     if (isNum(fng.value)) {
       const fc = fng.value >= 75 ? 'up' : fng.value <= 25 ? 'dn' : 'amp';
-      html += chip('恐贪', `<span class="v" style="color:${fc === 'up' ? '#0ecb81' : fc === 'dn' ? '#f6465d' : '#f0b90b'}">${fng.value}</span><span class="c ${fc}">${esc(fngCn(fng.label) || '')}</span>`);
+      html += chip('恐贪', `<span class="v" style="color:${fc === 'up' ? '#0ecb81' : fc === 'dn' ? '#f6465d' : '#f0b90b'}">${fng.value}</span><span class="c ${fc}">${esc(fngCn(fng.label) || '')}</span>`, 1);
     }
-    if (idx.VIX) html += chip('VIX', `<span class="v">${fmtNum(idx.VIX.price, 2)}</span>${pgChg(idx.VIX.chg)}`);
-    if (cnIdx['上证指数']) html += chip('上证', `<span class="v">${fmtNum(cnIdx['上证指数'].price, 2)}</span>${pgChg(cnIdx['上证指数'].chg)}`);
-    if (isNum(cn.usdcny)) html += chip('USDCNY', `<span class="v">${cn.usdcny.toFixed(4)}</span>`);
+    if (idx.VIX) html += chip('VIX', `<span class="v">${fmtNum(idx.VIX.price, 2)}</span>${pgChg(idx.VIX.chg)}`, 2);
+    if (cnIdx['上证指数']) html += chip('上证', `<span class="v">${fmtNum(cnIdx['上证指数'].price, 2)}</span>${pgChg(cnIdx['上证指数'].chg)}`, 3);
+    if (isNum(cn.usdcny)) html += chip('USDCNY', `<span class="v">${cn.usdcny.toFixed(4)}</span>`, 4);
     // 完整宏观浮层（静态网格，悬停展开）
     const usGrid = ['SPX', 'NDX', 'VIX', 'DXY'].map((n) => idx[n]
       ? it(n, fmtNum(idx[n].price, 2), `<span class="s ${isNum(idx[n].chg) && idx[n].chg < 0 ? 'dn' : 'up'}">${isNum(idx[n].chg) ? (idx[n].chg >= 0 ? '+' : '') + idx[n].chg.toFixed(2) + '%' : ''}</span>`)

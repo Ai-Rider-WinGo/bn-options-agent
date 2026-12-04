@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "bn 期权 Agent",
-  "version": "0.20.6",
+  "version": "0.20.7",
   "description": "在 Binance 期权页叠加 IV/Γ 标注与 AI 分析，分析由本机 bn-面板提供（只读，不下单）",
   "permissions": [
     "storage",
