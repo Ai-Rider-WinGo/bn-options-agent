@@ -239,6 +239,13 @@
   function annotateSection(sec, exp) {
     const hit = S.data.get(exp);
     if (!hit) return;
+    // 快速路径：数据/主题/列结构没变，且注入的轴条还在（数量与上轮一致）→ 整段跳过。
+    // React 清掉注入物时数量会对不上，自动落回全量重绘。绝大多数扫描轮次走这里。
+    const quickSig = [hit.ts, S.theme, innerWidth, S.showVpct ? 1 : 0, S.showGpct ? 1 : 0].join('|');
+    if (sec.dataset.zzSig === quickSig) {
+      const n = sec.querySelectorAll('.zz-bar-d').length;
+      if (n > 0 && n === Number(sec.dataset.zzBarN || -1)) return;
+    }
     const byStrike = new Map((hit.d.chain || []).map((r) => [r.strike, r]));
     // 列头文本（排除注入按钮字符）→ V/Γ 分位的落点列索引
     const items = [...sec.querySelectorAll('.header-item.market-table-column')];
@@ -437,6 +444,9 @@
       if (hotAny) tags.push(makeTag('✦', 'hot', true));
       tags.forEach((t) => box.appendChild(t));
     }
+    // 记录签名与注入条数，供下一轮快速路径判定（页面在视口外时条数为 0，避免误判）
+    sec.dataset.zzSig = quickSig;
+    sec.dataset.zzBarN = String(sec.querySelectorAll('.zz-bar-d').length);
   }
 
   function clearBadges() {
@@ -3387,7 +3397,11 @@ header > .bn-pg-info{padding-left:12px;border-left:1px solid rgba(148,158,172,.2
     // 值签名：数据值没变就不重建（不放 updated 时间戳——它每次刷新都变，会导致悬停浮层被重建打断）
     const sig = [S.theme, us && us.label, fng.value, idx.VIX && idx.VIX.price, idx.SPX && idx.SPX.price,
       corr.value, cnIdx['上证指数'] && cnIdx['上证指数'].price, cn.usdcny, cn.bond10y, cn.cpi_yoy, cn.pmi_mfg].join('|');
-    if (board.dataset.sig === sig) { pgFitChips(board); return; }
+    if (board.dataset.sig === sig) {
+      // 数据没变：仅在宽度变化时重新量测收敛，避免每轮读 scrollWidth 触发布局
+      if (board.dataset.fitW !== String(innerWidth)) pgFitChips(board);
+      return;
+    }
     board.dataset.sig = sig;
     const chip = (k, v, p) => `<span class="chip"${p ? ` data-p="${p}"` : ''}><span class="k">${k}</span>${v}</span>`;
     const it = (k, v, s) => `<div class="it"><div class="k">${k}</div><div class="v">${v}${s || ''}</div></div>`;
@@ -3441,6 +3455,7 @@ header > .bn-pg-info{padding-left:12px;border-left:1px solid rgba(148,158,172,.2
   // 量测收敛：板子放不下时按 data-p 从低到高逐个收起 chip（「更多」和美股块永远保留）
   function pgFitChips(board) {
     if (!board || !board.isConnected) return;
+    board.dataset.fitW = String(innerWidth);
     // 极窄档：缩小时钟并隐藏「距开盘」，保证美股块 + 更多 仍放得下
     board.classList.toggle('sn', board.clientWidth > 0 && board.clientWidth < 340);
     const chips = [...board.querySelectorAll('.chip')].sort((a, b) => (+b.dataset.p || 0) - (+a.dataset.p || 0));
