@@ -2918,6 +2918,211 @@ function setExpiryContext(exp, dateStr) {
   populateReportSelect();
 }
 
+  // ---------------------------------------------------------------- 页面信息条（事件流）+ 常驻信息板（链表标题行右侧空白）
+  let pgStyleDone = false;
+  function pgStyle() {
+    if (pgStyleDone) return;
+    pgStyleDone = true;
+    // 页面 CSP 会拦内容脚本插入的 <style> 元素（zz-* 全用内联样式同理）；
+    // Constructable stylesheet 走 CSSOM 通道，不受 style-src 限制
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+.bn-pg-evbar{position:fixed;left:0;height:32px;display:flex;align-items:stretch;background:#12080a;border-bottom:1px solid rgba(246,70,93,.25);font-size:12px;z-index:750;color:#eaecef;user-select:none}
+.bn-pg-evbar.light{background:#fff5f4;border-bottom-color:rgba(214,40,57,.18);color:#1a1d21}
+.bn-pg-evbar .lab{flex:none;display:flex;align-items:center;gap:6px;padding:0 12px;border-right:1px solid rgba(246,70,93,.3);color:#f6465d;font-weight:700;font-size:11.5px;letter-spacing:.08em}
+.bn-pg-evbar .scroll{flex:1;overflow:hidden;display:flex;align-items:center}
+.bn-pg-evbar .scroll:hover .track{animation-play-state:paused}
+.bn-pg-evbar .track{display:flex;align-items:center;flex:none;animation:bn-pg-mar linear infinite;will-change:transform}
+@keyframes bn-pg-mar{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.bn-pg-ev{display:flex;align-items:baseline;gap:6px;white-space:nowrap;cursor:default;padding:2px 6px;border-radius:4px;margin:0 14px}
+.bn-pg-ev:hover{background:rgba(246,70,93,.12)}
+.bn-pg-ev .k{color:#f0b90b;font-weight:600}
+.bn-pg-ev .t{color:#eaecef;font-variant-numeric:tabular-nums}
+.bn-pg-ev .cd{color:#f0b90b;font-size:11px;font-variant-numeric:tabular-nums}
+.bn-pg-ev.hot .k,.bn-pg-ev.hot .t,.bn-pg-ev.hot .cd{color:#f6465d}
+.bn-pg-evbar .sep{width:1px;height:13px;background:rgba(246,70,93,.3);flex:none}
+.bn-pg-evbar.light .bn-pg-ev .k{color:#b45309}
+.bn-pg-evbar.light .bn-pg-ev .t{color:#1a1d21}
+.bn-pg-evbar.light .bn-pg-ev .cd{color:#b45309}
+.bn-pg-info{position:absolute;right:14px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:1px;z-index:60;font-size:12px;user-select:none}
+.bn-pg-info .chip{display:flex;align-items:baseline;gap:4px;padding:3px 7px;border-radius:4px;white-space:nowrap}
+.bn-pg-info .chip:hover{background:rgba(252,213,53,.08)}
+.bn-pg-info .chip .k{color:#848e9c;font-size:11px}
+.bn-pg-info .chip .v{font-weight:600;font-variant-numeric:tabular-nums;color:#eaecef}
+.bn-pg-info .chip .c{font-size:11px;font-variant-numeric:tabular-nums}
+.bn-pg-us{display:flex;align-items:center;gap:6px;padding:3px 10px;margin-right:6px;border-radius:5px;border:1px solid rgba(240,185,11,.22);background:rgba(240,185,11,.07)}
+.bn-pg-us .lamp{width:7px;height:7px;border-radius:50%;flex:none;background:#f0b90b;box-shadow:0 0 5px rgba(240,185,11,.7)}
+.bn-pg-us .lamp.on{background:#0ecb81;box-shadow:0 0 5px rgba(14,203,129,.7)}
+.bn-pg-us .st{color:#b7bdc6;font-size:11.5px}
+.bn-pg-us .clk{font-weight:700;font-size:13.5px;color:#f0b90b;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.bn-pg-us .to{font-size:10px;color:#848e9c}
+.bn-pg-info .more{position:relative;font-size:11px;color:#848e9c;padding:3px 8px;cursor:default;border-radius:4px;flex:none}
+.bn-pg-info .more:hover{color:#fcd535;background:rgba(252,213,53,.08)}
+.bn-pg-pop{display:none;position:absolute;top:28px;right:0;width:470px;background:#1e2026;border:1px solid #2b3139;border-radius:8px;padding:14px;box-shadow:0 8px 24px rgba(0,0,0,.45);z-index:99;color:#eaecef}
+.bn-pg-info .more:hover .bn-pg-pop{display:block}
+.bn-pg-pop .g{margin-bottom:12px}
+.bn-pg-pop .g:last-child{margin-bottom:0}
+.bn-pg-pop .gt{font-size:10.5px;color:#848e9c;letter-spacing:.1em;margin-bottom:7px}
+.bn-pg-pop .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.bn-pg-pop .it{background:#181a20;border:1px solid #2b3139;border-radius:6px;padding:6px 9px}
+.bn-pg-pop .it .k{font-size:10.5px;color:#848e9c}
+.bn-pg-pop .it .v{font-size:13px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums;color:#eaecef}
+.bn-pg-pop .it .s{font-size:10.5px;margin-left:3px}
+.bn-pg-info.light .chip .k{color:#5b6675}
+.bn-pg-info.light .chip .v{color:#111418}
+.bn-pg-info.light .bn-pg-us{border-color:rgba(176,130,0,.3);background:rgba(192,138,0,.08)}
+.bn-pg-info.light .bn-pg-us .st{color:#3c4552}
+.bn-pg-info.light .bn-pg-us .clk{color:#8a6400}
+.bn-pg-info.light .bn-pg-pop{background:#fff;border-color:#e6e9ed;box-shadow:0 8px 24px rgba(16,24,40,.18);color:#111418}
+.bn-pg-info.light .bn-pg-pop .it{background:#f5f7fa;border-color:#e6e9ed}
+.bn-pg-info.light .bn-pg-pop .it .v{color:#111418}
+`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }
+
+  function pgChg(x) {
+    return isNum(x) ? `<span class="c ${x < 0 ? 'dn' : 'up'}">${x >= 0 ? '+' : ''}${x.toFixed(2)}%</span>` : '';
+  }
+
+  // 顶部事件流条：fixed，顶部对齐 Binance 导航底边，右侧给停靠侧栏让位
+  function ensurePageBar(d) {
+    pgStyle();
+    let bar = document.getElementById('bn-pg-evbar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'bn-pg-evbar';
+      bar.className = 'bn-pg-evbar';
+      bar.innerHTML = '<span class="lab">◷ 事件流</span><span class="scroll"><span class="track"></span></span>';
+      document.body.appendChild(bar);
+    }
+    bar.classList.toggle('light', S.theme === 'light');
+    let top = 0;
+    const nav = document.querySelector('#__APP header.header') || document.querySelector('header.header') || document.querySelector('#__APP header') || document.querySelector('header');
+    if (nav) {
+      const r = nav.getBoundingClientRect();
+      top = r.bottom > 8 ? Math.max(0, Math.min(r.bottom, 80)) : 0;
+    }
+    bar.style.top = top + 'px';
+    bar.style.right = (S.collapsed ? 0 : S.width + 12) + 'px';
+    // 内容：仅事件（签名变化才重建，避免打断滚动动画）
+    const evs = (d && d.events) || [];
+    const sig = evs.map((e) => e.dt + e.name).join('|');
+    const track = bar.querySelector('.track');
+    if (track && track.dataset.sig !== sig) {
+      track.dataset.sig = sig;
+      const items = evs.length ? evs.map((e) =>
+        `<span class="bn-pg-ev" data-dt="${esc(e.dt || '')}"><span class="k">${esc(e.name || '事件')}</span><span class="t">${esc(e.dt || '')}</span><span class="cd">—</span></span><span class="sep"></span>`
+      ) : '<span class="bn-pg-ev"><span class="k">暂无事件数据</span></span>';
+      track.innerHTML = items + items; // 两份内容无缝循环
+      track.style.animationDuration = Math.max(30, Math.round((track.scrollWidth || 2000) / 2 / 40)) + 's';
+      pgEvTick();
+    }
+  }
+
+  function pgEvTick() {
+    const now = Date.now();
+    document.querySelectorAll('#bn-pg-evbar .bn-pg-ev[data-dt]').forEach((el) => {
+      const cdEl = el.querySelector('.cd');
+      const s = el.getAttribute('data-dt');
+      if (!cdEl || !s) return;
+      const t = new Date(s.replace(' ', 'T') + '+08:00').getTime();
+      if (!isNum(t)) { cdEl.textContent = ''; return; }
+      const r = t - now;
+      if (r <= 0) { cdEl.textContent = '已发生'; el.classList.add('hot'); return; }
+      const days = Math.floor(r / 86400000);
+      const hrs = Math.floor((r % 86400000) / 3600000);
+      const min = Math.floor((r % 3600000) / 60000);
+      cdEl.textContent = days >= 1 ? '剩 ' + days + '天' + hrs + '时' : '剩 ' + hrs + '时' + min + '分';
+      el.classList.toggle('hot', r < 86400000);
+    });
+  }
+  setInterval(() => { if (document.getElementById('bn-pg-evbar')) pgEvTick(); }, 30000);
+
+  // 常驻信息板：注入当前到期区块根（.market-tables，relative 无裁剪），悬浮定位到
+  // 标题行右侧空白（sticky 行有 stacking 上下文且会被后续表格覆盖，所以不放 sticky 里）
+  function ensureInfoBoard(sec) {
+    const sticky = sec && sec.querySelector('.sticky');
+    if (!sticky) return;
+    pgStyle();
+    let board = sec.querySelector(':scope > .bn-pg-info');
+    if (!board) {
+      board = document.createElement('div');
+      board.className = 'bn-pg-info';
+      board.style.zIndex = '300';
+      sec.appendChild(board);
+    }
+    // 定位：跟随 sticky 行（sticky 定位随滚动变化，每次扫描重算）
+    // z 抬到 sticky 之上（sticky 自带 z-index，其内部不透明行会盖住板子）
+    const secR = sec.getBoundingClientRect();
+    const stR = sticky.getBoundingClientRect();
+    board.style.top = (stR.top - secR.top + stR.height / 2) + 'px';
+    board.style.right = '14px';
+    board.style.transform = 'translateY(-50%)';
+    const stickyZ = parseInt(getComputedStyle(sticky).zIndex, 10) || 0;
+    board.style.zIndex = String(Math.max(300, stickyZ + 1));
+    board.classList.toggle('light', S.theme === 'light');
+    const iv = S.iv && !S.iv.error ? S.iv : null;
+    const fng = (iv && iv.fng) || {};
+    const mac = (iv && iv.macro) || {};
+    const cn = (iv && iv.macroCn) || {};
+    const st = (iv && iv.stables) || {};
+    const us = usMarketStatus();
+    const idx = {};
+    for (const x of mac.indices || []) idx[IDX_NAMES[x.symbol] || x.name] = x;
+    const cnIdx = {};
+    for (const x of cn.indices || []) cnIdx[x.name] = x;
+    const corr = (mac.corr || [])[0] || {};
+    // 值签名：数据值没变就不重建（不放 updated 时间戳——它每次刷新都变，会导致悬停浮层被重建打断）
+    const sig = [S.theme, us && us.label, fng.value, idx.VIX && idx.VIX.price, idx.SPX && idx.SPX.price,
+      corr.value, cnIdx['上证指数'] && cnIdx['上证指数'].price, cn.usdcny, cn.bond10y, cn.cpi_yoy, cn.pmi_mfg].join('|');
+    if (board.dataset.sig === sig) return;
+    board.dataset.sig = sig;
+    const chip = (k, v) => `<span class="chip"><span class="k">${k}</span>${v}</span>`;
+    const it = (k, v, s) => `<div class="it"><div class="k">${k}</div><div class="v">${v}${s || ''}</div></div>`;
+    let html = '';
+    if (us) {
+      html += `<span class="bn-pg-us"><span class="lamp${us.cls === 'up' ? ' on' : ''}"></span><span class="st">${esc(us.label)}</span><span class="clk" id="bn-pg-usclk">${esc(us.clock)}</span><span class="to">${esc(us.target)}</span></span>`;
+    }
+    if (isNum(fng.value)) {
+      const fc = fng.value >= 75 ? 'up' : fng.value <= 25 ? 'dn' : 'amp';
+      html += chip('恐贪', `<span class="v" style="color:${fc === 'up' ? '#0ecb81' : fc === 'dn' ? '#f6465d' : '#f0b90b'}">${fng.value}</span><span class="c ${fc}">${esc(fngCn(fng.label) || '')}</span>`);
+    }
+    if (idx.VIX) html += chip('VIX', `<span class="v">${fmtNum(idx.VIX.price, 2)}</span>${pgChg(idx.VIX.chg)}`);
+    if (cnIdx['上证指数']) html += chip('上证', `<span class="v">${fmtNum(cnIdx['上证指数'].price, 2)}</span>${pgChg(cnIdx['上证指数'].chg)}`);
+    if (isNum(cn.usdcny)) html += chip('USDCNY', `<span class="v">${cn.usdcny.toFixed(4)}</span>`);
+    if (isNum(cn.cpi_yoy)) html += chip('CPI', `<span class="v">${cn.cpi_yoy >= 0 ? '+' : ''}${cn.cpi_yoy.toFixed(1)}%</span>`);
+    if (isNum(cn.pmi_mfg)) html += chip('PMI', `<span class="v">${cn.pmi_mfg.toFixed(1)}</span><span class="c ${cn.pmi_mfg >= 50 ? 'up' : 'dn'}">${cn.pmi_mfg >= 50 ? '扩张' : '收缩'}</span>`);
+    // 完整宏观浮层（静态网格，悬停展开）
+    const usGrid = ['SPX', 'NDX', 'VIX', 'DXY'].map((n) => idx[n]
+      ? it(n, fmtNum(idx[n].price, 2), `<span class="s ${isNum(idx[n].chg) && idx[n].chg < 0 ? 'dn' : 'up'}">${isNum(idx[n].chg) ? (idx[n].chg >= 0 ? '+' : '') + idx[n].chg.toFixed(2) + '%' : ''}</span>`)
+      : '').join('');
+    const cnGrid = ['上证指数', '沪深300', '创业板指'].map((n) => cnIdx[n]
+      ? it(n, fmtNum(cnIdx[n].price, 2), `<span class="s ${isNum(cnIdx[n].chg) && cnIdx[n].chg < 0 ? 'dn' : 'up'}">${isNum(cnIdx[n].chg) ? (cnIdx[n].chg >= 0 ? '+' : '') + cnIdx[n].chg.toFixed(2) + '%' : ''}</span>`)
+      : '').join('')
+      + (isNum(cn.usdcny) ? it('USDCNY 中间价', cn.usdcny.toFixed(4)) : '')
+      + (isNum(cn.bond10y) ? it('国债 10Y', cn.bond10y.toFixed(3) + '%') : '')
+      + (isNum(cn.cpi_yoy) ? it('CPI 同比', `<span style="color:${cn.cpi_yoy >= 0 ? '#f6465d' : '#0ecb81'}">${cn.cpi_yoy >= 0 ? '+' : ''}${cn.cpi_yoy.toFixed(1)}%</span>`, `<span class="s" style="color:#848e9c">${esc(cn.cpi_month || '')}</span>`) : '')
+      + (isNum(cn.pmi_mfg) ? it('制造业 PMI', cn.pmi_mfg.toFixed(1), `<span class="s" style="color:#848e9c">${esc(cn.pmi_month || '')}</span>`) : '');
+    const snGrid = (isNum(fng.value) ? it('恐贪指数', `<span style="color:${fng.value >= 75 ? '#0ecb81' : fng.value <= 25 ? '#f6465d' : '#f0b90b'}">${fng.value}</span>`, `<span class="s" style="color:#848e9c">${esc(fngCn(fng.label) || '')}</span>`) : '')
+      + (isNum(st.total) ? it('稳定币总量', fmtBig(st.total), isNum(st.chg1d) ? `<span class="s ${st.chg1d >= 0 ? 'up' : 'dn'}">${st.chg1d >= 0 ? '+' : '-'}${fmtBig(Math.abs(st.chg1d))}/24h</span>` : '') : '')
+      + (isNum(corr.value) ? it('BTC↔SPX ' + (mac.days || 30) + 'D', corr.value.toFixed(2)) : '')
+      + ((mac.corr || [])[1] && isNum(mac.corr[1].value) ? it(esc(mac.corr[1].label || '相关'), mac.corr[1].value.toFixed(2)) : '');
+    html += `<span class="more">更多 ▾<span class="bn-pg-pop">
+      <div class="g"><div class="gt">美股</div><div class="grid">${usGrid}</div></div>
+      <div class="g"><div class="gt">中国 · akshare</div><div class="grid">${cnGrid}</div></div>
+      <div class="g"><div class="gt">加密情绪</div><div class="grid">${snGrid}</div></div>
+    </span></span>`;
+    board.innerHTML = html;
+  }
+
+  // 常驻板美股时钟：1s 一次只更新文本；React 重建元素后 id 不变，自动恢复
+  setInterval(() => {
+    const c = document.getElementById('bn-pg-usclk');
+    if (!c) return;
+    const us = usMarketStatus();
+    if (us) c.textContent = us.clock;
+  }, 1000);
+
 function scan() {
   host.dataset.scanN = String((parseInt(host.dataset.scanN || '0', 10) || 0) + 1);
   detectTheme();
@@ -2948,6 +3153,7 @@ function scan() {
   }
   const secs = sections();
   let current = null;
+  let curSec = null;
   for (const sec of secs) {
     const dateStr = sectionDate(sec);
     if (!dateStr) continue;
@@ -2957,7 +3163,7 @@ function scan() {
     annotateSection(sec, exp);
     if (!current) {
       const top = sec.getBoundingClientRect().top;
-      if (top > -120) current = { exp, date: dateStr };
+      if (top > -120) { current = { exp, date: dateStr }; curSec = sec; }
     }
   }
   if (current) setExpiryContext(current.exp, current.date);
@@ -2967,6 +3173,8 @@ function scan() {
   }
   const d = currentData();
   el.upd.textContent = d && d.updated ? '更新 ' + String(d.updated).slice(11, 19) : '';
+  ensurePageBar(d);
+  if (curSec) ensureInfoBoard(curSec);
   applyDock();
 }
 
