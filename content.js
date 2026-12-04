@@ -3084,61 +3084,40 @@ function setExpiryContext(exp, dateStr) {
   // 找不到筛选行时退回链表标题行方案，但右移 300px 避开「到期时间/看跌期权」原生文字。
   function ensureInfoBoard(sec) {
     pgStyle();
-    // 首选锚点：筛选行（含「最近当前价」复选框的全宽行；文本可能是叶子或带子元素的 label）
-    let anchor = null, anchorMode = '';
-    const hit = [...document.querySelectorAll('span,label,div,input')]
-      .find((e) => (e.tagName === 'INPUT' ? /当前价/.test(e.value || '') : /当前价/.test(e.textContent || '')) && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().width < innerWidth * 0.5);
-    if (hit) {
-      let row = hit.parentElement;
-      for (let i = 0; i < 6 && row && row !== document.body; i++) {
-        const r = row.getBoundingClientRect();
-        if (r.width > innerWidth * 0.55 && r.height >= 26 && r.height <= 60) { anchor = row; anchorMode = 'filter'; break; }
-        row = row.parentElement;
-      }
+    // 锚点：几何定位——拿筛选复选框标签（「最近当前价」等）的坐标带，板子挂 body 绝对定位。
+    // 不再爬父级行容器：不同屏幕/缩放下爬行会命中不同祖先（用户 Mac 屏上板子叠错行=「串行」）
+    const labels = [...document.querySelectorAll('*')].filter((e) => /当前价|价格区间/.test(e.textContent || '')
+      && e.textContent.trim().length <= 10
+      && e.getBoundingClientRect().width > 0
+      && e.getBoundingClientRect().width < 260);
+    let zoneLeft = 0, bandY = -1, bandH = 30;
+    for (const l of labels) {
+      const r = l.getBoundingClientRect();
+      if (r.top < 0 || r.top > 500) continue; // 只认页面顶部筛选带
+      zoneLeft = Math.max(zoneLeft, r.right + scrollX);
+      if (bandY < 0) { bandY = r.top + scrollY; bandH = r.height; }
     }
-    if (!anchor && sec) {
-      const sticky = sec.querySelector('.sticky');
-      if (sticky) { anchor = sticky; anchorMode = 'sticky'; }
-    }
-    if (!anchor) return;
-    // 清掉挂在其他锚点上的旧板（锚点模式切换后残留会双显示、时钟 id 冲突）
-    document.querySelectorAll('.bn-pg-info').forEach((old) => {
-      if (old.parentElement !== anchor) old.remove();
-    });
-    let board = anchorMode === 'filter'
-      ? anchor.querySelector(':scope > .bn-pg-info')
-      : (sec && sec.querySelector(':scope > .bn-pg-info'));
+    let board = document.getElementById('bn-pg-board');
+    if (!zoneLeft) { if (board) board.remove(); return; }
     if (!board) {
       board = document.createElement('div');
       board.className = 'bn-pg-info';
-      anchor.appendChild(board);
+      board.id = 'bn-pg-board';
+      document.body.appendChild(board);
     }
-    if (anchorMode === 'filter') {
-      // 行内右上空白（让开左侧复选框 ~400px 与最右 ⚙ ~180px）；板 z 提高让「更多」浮层盖过 sticky 链表头
-      if (getComputedStyle(anchor).position === 'static') anchor.style.position = 'relative';
-      board.style.top = '50%';
-      board.style.right = '150px';
-      board.style.transform = 'translateY(-50%)';
-      board.style.zIndex = '1300';
-      delete board.dataset.stickyMode;
-      // 响应式：按可用宽度分档收敛 chips（t4 起逐级隐藏，t1 只剩美股块）
-      const avail = Math.max(250, anchor.clientWidth - 545);
-      board.style.maxWidth = avail + 'px';
-      board.style.overflow = 'hidden';
-      const tier = avail >= 700 ? '' : avail >= 580 ? 't4' : avail >= 470 ? 't3' : avail >= 380 ? 't2' : 't1';
-      for (const t of ['t1', 't2', 't3', 't4']) board.classList.toggle(t, tier === t);
-    } else if (sec) {
-      // 兜底：标题行右侧，右移避开原生文字；z 抬到 sticky 之上
-      const secR = sec.getBoundingClientRect();
-      const stR = anchor.getBoundingClientRect();
-      board.style.top = (stR.top - secR.top + stR.height / 2) + 'px';
-      board.style.right = '300px';
-      board.style.transform = 'translateY(-50%)';
-      const stickyZ = parseInt(getComputedStyle(anchor).zIndex, 10) || 0;
-      board.style.zIndex = String(Math.max(300, stickyZ + 1));
-      board.dataset.stickyMode = '1';
-    }
+    // 清掉别的 .bn-pg-info（历史残留双显示 + 时钟 id 冲突）
+    document.querySelectorAll('.bn-pg-info').forEach((old) => { if (old !== board) old.remove(); });
+    // 定位：y 对齐筛选带中心（页面坐标，滚动时随扫描重算）；x 右缘让开 ⚙ 图标与侧栏
+    const ins = (S.collapsed ? 0 : S.width + 12) + 165;
+    board.style.top = (bandY + bandH / 2) + 'px';
+    board.style.right = ins + 'px';
+    board.style.transform = 'translateY(-50%)';
+    board.style.zIndex = '1300';
     board.classList.toggle('light', S.theme === 'light');
+    // 响应式：可用宽 = 视口 − 侧栏 − ⚙/右留白 − 复选框区；量测放不下再按优先级逐个收起 chip
+    const avail = Math.max(280, innerWidth - ins - (zoneLeft + 24));
+    board.style.maxWidth = avail + 'px';
+    board.style.overflow = 'hidden';
     const iv = S.iv && !S.iv.error ? S.iv : null;
     const fng = (iv && iv.fng) || {};
     const mac = (iv && iv.macro) || {};
@@ -3153,7 +3132,7 @@ function setExpiryContext(exp, dateStr) {
     // 值签名：数据值没变就不重建（不放 updated 时间戳——它每次刷新都变，会导致悬停浮层被重建打断）
     const sig = [S.theme, us && us.label, fng.value, idx.VIX && idx.VIX.price, idx.SPX && idx.SPX.price,
       corr.value, cnIdx['上证指数'] && cnIdx['上证指数'].price, cn.usdcny, cn.bond10y, cn.cpi_yoy, cn.pmi_mfg].join('|');
-    if (board.dataset.sig === sig) return;
+    if (board.dataset.sig === sig) { pgFitChips(board); return; }
     board.dataset.sig = sig;
     const chip = (k, v, p) => `<span class="chip"${p ? ` data-p="${p}"` : ''}><span class="k">${k}</span>${v}</span>`;
     const it = (k, v, s) => `<div class="it"><div class="k">${k}</div><div class="v">${v}${s || ''}</div></div>`;
@@ -3189,6 +3168,21 @@ function setExpiryContext(exp, dateStr) {
       <div class="g"><div class="gt">加密情绪</div><div class="grid">${snGrid}</div></div>
     </span></span>`;
     board.innerHTML = html;
+    pgFitChips(board);
+  }
+
+  // 量测收敛：板子放不下时按 data-p 从低到高逐个收起 chip（「更多」和美股块永远保留）
+  function pgFitChips(board) {
+    if (!board || !board.isConnected) return;
+    const chips = [...board.querySelectorAll('.chip')].sort((a, b) => (+b.dataset.p || 0) - (+a.dataset.p || 0));
+    for (const c of chips) { if (board.scrollWidth <= board.clientWidth + 1) break; c.style.display = 'none'; }
+    // 收起后空间富余则按优先级放回
+    for (const c of [...chips].reverse()) {
+      if (!(+c.dataset.p)) continue;
+      const prev = c.style.display;
+      c.style.display = '';
+      if (board.scrollWidth > board.clientWidth + 1) c.style.display = prev || 'none';
+    }
   }
 
   // 常驻板美股时钟：1s 一次只更新文本；React 重建元素后 id 不变，自动恢复
