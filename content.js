@@ -2984,7 +2984,7 @@ function setExpiryContext(exp, dateStr) {
     return isNum(x) ? `<span class="c ${x < 0 ? 'dn' : 'up'}">${x >= 0 ? '+' : ''}${x.toFixed(2)}%</span>` : '';
   }
 
-  // 顶部事件流条：fixed，顶部对齐 Binance 导航底边，右侧给停靠侧栏让位
+  // 顶部事件流条：fixed @ 页面最顶，#__APP 整体下移 32px 让位（不遮挡标的物行情行）
   function ensurePageBar(d) {
     pgStyle();
     let bar = document.getElementById('bn-pg-evbar');
@@ -2996,14 +2996,10 @@ function setExpiryContext(exp, dateStr) {
       document.body.appendChild(bar);
     }
     bar.classList.toggle('light', S.theme === 'light');
-    let top = 0;
-    const nav = document.querySelector('#__APP header.header') || document.querySelector('header.header') || document.querySelector('#__APP header') || document.querySelector('header');
-    if (nav) {
-      const r = nav.getBoundingClientRect();
-      top = r.bottom > 8 ? Math.max(0, Math.min(r.bottom, 80)) : 0;
-    }
-    bar.style.top = top + 'px';
+    bar.style.top = '0px';
     bar.style.right = (S.collapsed ? 0 : S.width + 12) + 'px';
+    const app = document.getElementById('__APP');
+    if (app) app.style.marginTop = '32px';
     // 内容：仅事件（签名变化才重建，避免打断滚动动画）
     const evs = (d && d.events) || [];
     const sig = evs.map((e) => e.dt + e.name).join('|');
@@ -3038,28 +3034,58 @@ function setExpiryContext(exp, dateStr) {
   }
   setInterval(() => { if (document.getElementById('bn-pg-evbar')) pgEvTick(); }, 30000);
 
-  // 常驻信息板：注入当前到期区块根（.market-tables，relative 无裁剪），悬浮定位到
-  // 标题行右侧空白（sticky 行有 stacking 上下文且会被后续表格覆盖，所以不放 sticky 里）
+  // 常驻信息板：放在筛选复选框行右侧的空白带（真正全空、宽 ~700px、零遮挡）。
+  // 找不到筛选行时退回链表标题行方案，但右移 300px 避开「到期时间/看跌期权」原生文字。
   function ensureInfoBoard(sec) {
-    const sticky = sec && sec.querySelector('.sticky');
-    if (!sticky) return;
     pgStyle();
-    let board = sec.querySelector(':scope > .bn-pg-info');
+    // 首选锚点：筛选行（含「最近当前价」复选框的全宽行；文本可能是叶子或带子元素的 label）
+    let anchor = null, anchorMode = '';
+    const hit = [...document.querySelectorAll('span,label,div,input')]
+      .find((e) => (e.tagName === 'INPUT' ? /当前价/.test(e.value || '') : /当前价/.test(e.textContent || '')) && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().width < innerWidth * 0.5);
+    if (hit) {
+      let row = hit.parentElement;
+      for (let i = 0; i < 6 && row && row !== document.body; i++) {
+        const r = row.getBoundingClientRect();
+        if (r.width > innerWidth * 0.55 && r.height >= 26 && r.height <= 60) { anchor = row; anchorMode = 'filter'; break; }
+        row = row.parentElement;
+      }
+    }
+    if (!anchor && sec) {
+      const sticky = sec.querySelector('.sticky');
+      if (sticky) { anchor = sticky; anchorMode = 'sticky'; }
+    }
+    if (!anchor) return;
+    // 清掉挂在其他锚点上的旧板（锚点模式切换后残留会双显示、时钟 id 冲突）
+    document.querySelectorAll('.bn-pg-info').forEach((old) => {
+      if (old.parentElement !== anchor) old.remove();
+    });
+    let board = anchorMode === 'filter'
+      ? anchor.querySelector(':scope > .bn-pg-info')
+      : (sec && sec.querySelector(':scope > .bn-pg-info'));
     if (!board) {
       board = document.createElement('div');
       board.className = 'bn-pg-info';
-      board.style.zIndex = '300';
-      sec.appendChild(board);
+      anchor.appendChild(board);
     }
-    // 定位：跟随 sticky 行（sticky 定位随滚动变化，每次扫描重算）
-    // z 抬到 sticky 之上（sticky 自带 z-index，其内部不透明行会盖住板子）
-    const secR = sec.getBoundingClientRect();
-    const stR = sticky.getBoundingClientRect();
-    board.style.top = (stR.top - secR.top + stR.height / 2) + 'px';
-    board.style.right = '14px';
-    board.style.transform = 'translateY(-50%)';
-    const stickyZ = parseInt(getComputedStyle(sticky).zIndex, 10) || 0;
-    board.style.zIndex = String(Math.max(300, stickyZ + 1));
+    if (anchorMode === 'filter') {
+      // 行内右上空白（让开最右侧的 ⚙ 图标）
+      if (getComputedStyle(anchor).position === 'static') anchor.style.position = 'relative';
+      board.style.top = '50%';
+      board.style.right = '150px';
+      board.style.transform = 'translateY(-50%)';
+      board.style.zIndex = '60';
+      delete board.dataset.stickyMode;
+    } else if (sec) {
+      // 兜底：标题行右侧，右移避开原生文字；z 抬到 sticky 之上
+      const secR = sec.getBoundingClientRect();
+      const stR = anchor.getBoundingClientRect();
+      board.style.top = (stR.top - secR.top + stR.height / 2) + 'px';
+      board.style.right = '300px';
+      board.style.transform = 'translateY(-50%)';
+      const stickyZ = parseInt(getComputedStyle(anchor).zIndex, 10) || 0;
+      board.style.zIndex = String(Math.max(300, stickyZ + 1));
+      board.dataset.stickyMode = '1';
+    }
     board.classList.toggle('light', S.theme === 'light');
     const iv = S.iv && !S.iv.error ? S.iv : null;
     const fng = (iv && iv.fng) || {};
@@ -3090,8 +3116,6 @@ function setExpiryContext(exp, dateStr) {
     if (idx.VIX) html += chip('VIX', `<span class="v">${fmtNum(idx.VIX.price, 2)}</span>${pgChg(idx.VIX.chg)}`);
     if (cnIdx['上证指数']) html += chip('上证', `<span class="v">${fmtNum(cnIdx['上证指数'].price, 2)}</span>${pgChg(cnIdx['上证指数'].chg)}`);
     if (isNum(cn.usdcny)) html += chip('USDCNY', `<span class="v">${cn.usdcny.toFixed(4)}</span>`);
-    if (isNum(cn.cpi_yoy)) html += chip('CPI', `<span class="v">${cn.cpi_yoy >= 0 ? '+' : ''}${cn.cpi_yoy.toFixed(1)}%</span>`);
-    if (isNum(cn.pmi_mfg)) html += chip('PMI', `<span class="v">${cn.pmi_mfg.toFixed(1)}</span><span class="c ${cn.pmi_mfg >= 50 ? 'up' : 'dn'}">${cn.pmi_mfg >= 50 ? '扩张' : '收缩'}</span>`);
     // 完整宏观浮层（静态网格，悬停展开）
     const usGrid = ['SPX', 'NDX', 'VIX', 'DXY'].map((n) => idx[n]
       ? it(n, fmtNum(idx[n].price, 2), `<span class="s ${isNum(idx[n].chg) && idx[n].chg < 0 ? 'dn' : 'up'}">${isNum(idx[n].chg) ? (idx[n].chg >= 0 ? '+' : '') + idx[n].chg.toFixed(2) + '%' : ''}</span>`)
