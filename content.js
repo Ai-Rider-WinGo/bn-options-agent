@@ -572,6 +572,8 @@
 .bar.green i{background:var(--green)}
 .bar.red i{background:var(--red)}
 .sec{display:flex;align-items:baseline;justify-content:space-between;margin:11px 0 6px}
+.sec .tfOpen{margin-left:6px;font-size:10.5px;padding:1px 7px;border-radius:4px;border:1px solid rgba(252,213,53,.4);background:rgba(252,213,53,.1);color:#fcd535;cursor:pointer;flex:none}
+.sec .tfOpen:hover{background:rgba(252,213,53,.2)}
 .sec b{font-size:12px;font-weight:600;color:var(--t2);letter-spacing:.04em}
 .sec span{font-size:11px;color:var(--t3)}
 .anom{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg2)}
@@ -1656,6 +1658,117 @@ function fmtBig(v) {
   return fmtNum(v, 2);
 }
 
+// 三要素共享计算：方向(Δ) / 时间(Θ) / 隐波(IV)。洞察页与三要素浮窗共用同一套口径。
+function threeFactorCalc(d, iv) {
+  const chain = (d && d.chain) || [];
+  const spot = iv && iv.spot != null ? iv.spot : (d && d.spot);
+  const rv = (iv && iv.rv) || {};
+  const atm = (iv && iv.atm) || {};
+  const tteRow = chain[0] ? (chain[0].call || chain[0].put) : null;
+  const dteDays = tteRow && isNum(tteRow.tte_year) ? tteRow.tte_year * 365 : null;
+  const dteText = dteDays == null ? '—'
+    : dteDays < 1 ? (dteDays * 24).toFixed(1) + 'h'
+      : dteDays < 10 ? dteDays.toFixed(1) + '天' : Math.round(dteDays) + '天';
+  const cliff = dteDays == null ? '—' : dteDays <= 3 ? 'θ 悬崖（≤3天）' : dteDays <= 7 ? '最后一周' : '时间充裕';
+  const deltaUsd = (r) => {
+    if (!r) return null;
+    if (isNum(r.delta_usd)) return r.delta_usd;
+    if (isNum(r.delta) && isNum(spot)) return r.delta * spot * 0.01;
+    return null;
+  };
+  let callD = 0;
+  let putD = 0;
+  for (const row of chain) {
+    callD += deltaUsd(row.call) || 0;
+    putD += deltaUsd(row.put) || 0;
+  }
+  const netD = callD + putD;
+  const grossD = Math.abs(callD) + Math.abs(putD);
+  const tilt = grossD ? netD / grossD : 0;
+  const tiltText = Math.abs(tilt) < 0.2 ? '方向中性' : tilt > 0 ? 'Δ 偏多' : 'Δ 偏空';
+  const maxD = Math.max(Math.abs(callD), Math.abs(putD), 1);
+  const atmRow = chain.find((r) => r.strike === atm.strike)
+    || (chain.length && isNum(spot)
+      ? chain.reduce((a, b) => (Math.abs(b.strike - spot) < Math.abs(a.strike - spot) ? b : a))
+      : null);
+  const atmTs = [];
+  if (atmRow) {
+    for (const side of ['call', 'put']) {
+      const r = atmRow[side];
+      if (r && isNum(r.theta_usd) && isNum(r.mark) && r.mark > 0) {
+        atmTs.push({ theta: r.theta_usd, pct: Math.abs(r.theta_usd) / r.mark, dUsd: deltaUsd(r) });
+      }
+    }
+  }
+  const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const atmTheta = avg(atmTs.map((x) => x.theta));
+  const atmThetaPct = avg(atmTs.map((x) => x.pct));
+  const beMove = avg(atmTs.filter((x) => isNum(x.dUsd) && x.dUsd !== 0)
+    .map((x) => Math.abs(x.theta) / Math.abs(x.dUsd)));
+  const thetaPicks = [];
+  for (const row of chain) {
+    if (!isNum(spot) || Math.abs(row.strike / spot - 1) > 0.08) continue;
+    for (const side of ['call', 'put']) {
+      const r = row[side];
+      if (!r || !isNum(r.theta_usd) || !isNum(r.mark) || r.mark <= 0 || !isNum(r.delta)) continue;
+      if (Math.abs(r.delta) < 0.15 || Math.abs(r.delta) > 0.85) continue;
+      thetaPicks.push({ strike: row.strike, cp: r.cp, theta: r.theta_usd, pct: Math.abs(r.theta_usd) / r.mark });
+    }
+  }
+  thetaPicks.sort((a, b) => Math.abs(b.theta) - Math.abs(a.theta));
+  const topT = thetaPicks.slice(0, 3);
+  const maxT = topT.length ? Math.abs(topT[0].theta) : 1;
+  const atmDeltaC = atmRow && atmRow.call && isNum(atmRow.call.delta) ? atmRow.call.delta : null;
+  const atmDeltaP = atmRow && atmRow.put && isNum(atmRow.put.delta) ? atmRow.put.delta : null;
+  const combo = (S.review && S.review.combo && S.review.combo[S.underlying]) || null;
+  const posTheta = combo && isNum(combo.theta) ? combo.theta : null;
+  const deltaConc = tiltText;
+  const thetaConc = dteDays == null ? '时间未知' : dteDays <= 3 ? 'θ 悬崖' : dteDays <= 7 ? '时间偏紧' : '时间充裕';
+  const ivConc = isNum(rv.vrp) ? (rv.vrp <= -3 ? '买 IV' : rv.vrp >= 5 ? '卖 IV' : 'IV 中性') : 'IV 未知';
+  // 环境检查（规则生成，非建议）
+  const favored = [];
+  const chk = [];
+  if (chain.length) {
+    if (Math.abs(tilt) < 0.2) {
+      favored.push('区间', '双侧');
+      chk.push({ ic: 'mid', name: '方向', txt: `中性：净 Δ ${fmtSigned(netD)} $/1%（上行 ${fmtNum(callD, 0)} / 下行 ${fmtNum(putD, 0)}）` });
+    } else {
+      favored.push(tilt > 0 ? '做多方向' : '做空方向', '波段');
+      chk.push({ ic: 'ok', name: '方向', txt: `${tilt > 0 ? '偏多' : '偏空'}：净 Δ ${fmtSigned(netD)} $/1%，上行 ${fmtNum(callD, 0)} / 下行 ${fmtNum(putD, 0)}` });
+    }
+  }
+  if (atmThetaPct != null) {
+    const heavy = atmThetaPct > 0.6;
+    const st = heavy ? 'bad' : atmThetaPct > 0.25 ? 'mid' : 'ok';
+    if (heavy) favored.push('日内', '卖 Theta', '忌重仓过夜');
+    else if (atmThetaPct <= 0.25) favored.push('买方持有');
+    chk.push({
+      ic: st, name: '时间',
+      txt: `ATM 损耗 ${(atmThetaPct * 100).toFixed(1)}%/天${beMove != null ? ` · 打平需现货 ±${beMove.toFixed(2)}%/天` : ''}${dteDays != null && dteDays <= 3 ? ' · θ 悬崖' : ''}`,
+      fav: heavy ? '利：日内 / 卖 Theta；忌买方过夜'
+        : atmThetaPct <= 0.25 ? '利：买方持有（时间成本轻）' : '中性：时间成本可接受',
+    });
+  }
+  if (isNum(rv.vrp)) {
+    if (rv.vrp <= -3) {
+      favored.push('买 IV', '做多波动率');
+      chk.push({ ic: 'ok', name: '隐波', txt: `IV 偏便宜：IV−RV30 ${fmtSigned(rv.vrp)}pt（IV ${fmtIv(atm.iv)} vs RV30 ${fmtIv(rv.rv30)}）${isNum(atm.hist_pct) && atm.hist_pct <= 0.2 ? ' · 24h 低位' : ''}`, fav: '利：买 IV / 做多波动率' });
+    } else if (rv.vrp >= 5) {
+      favored.push('卖 IV', '收溢价');
+      chk.push({ ic: 'ok', name: '隐波', txt: `IV 偏贵：IV−RV30 +${rv.vrp}pt（IV ${fmtIv(atm.iv)} vs RV30 ${fmtIv(rv.rv30)}）${isNum(atm.hist_pct) && atm.hist_pct >= 0.8 ? ' · 24h 高位' : ''}`, fav: '利：卖 IV / 高抛收溢价' });
+    } else {
+      chk.push({ ic: 'mid', name: '隐波', txt: `IV 与 RV30 接近：${fmtSigned(rv.vrp)}pt（IV ${fmtIv(atm.iv)}）` });
+    }
+  }
+  const seen = new Set();
+  const favoredTxt = favored.filter((x) => (seen.has(x) ? false : (seen.add(x), true))).join(' · ');
+  return {
+    chain, spot, rv, atm, dteDays, dteText, cliff,
+    netD, callD, putD, grossD, tilt, tiltText, maxD, atmRow, atmTheta, atmThetaPct, beMove,
+    topT, maxT, atmDeltaC, atmDeltaP, posTheta,
+    deltaConc, thetaConc, ivConc, favored, chk, favoredTxt,
+  };}
+
 function renderInsight() {
   const d = currentData();
   const iv = S.iv && !S.iv.error ? S.iv : null;
@@ -1732,110 +1845,11 @@ function renderInsight() {
   const anoms = d ? anomalyList(d, 5) : [];
   const events = (iv.events || []).slice(0, 3);
 
-  // ---- 三要素：方向 / 时间 / 隐波 ----
-  const chain = (d && d.chain) || [];
-  const tteRow = chain[0] ? (chain[0].call || chain[0].put) : null;
-  const dteDays = tteRow && isNum(tteRow.tte_year) ? tteRow.tte_year * 365 : null;
-  const dteText = dteDays == null ? '—'
-    : dteDays < 1 ? (dteDays * 24).toFixed(1) + 'h'
-      : dteDays < 10 ? dteDays.toFixed(1) + '天' : Math.round(dteDays) + '天';
-  const cliff = dteDays == null ? '—' : dteDays <= 3 ? 'θ 悬崖（≤3天）' : dteDays <= 7 ? '最后一周' : '时间充裕';
-
-  const deltaUsd = (r) => {
-    if (!r) return null;
-    if (isNum(r.delta_usd)) return r.delta_usd;
-    if (isNum(r.delta) && isNum(spot)) return r.delta * spot * 0.01;
-    return null;
-  };
-  let callD = 0;
-  let putD = 0;
-  for (const row of chain) {
-    callD += deltaUsd(row.call) || 0;
-    putD += deltaUsd(row.put) || 0;
-  }
-  const netD = callD + putD;
-  const grossD = Math.abs(callD) + Math.abs(putD);
-  const tilt = grossD ? netD / grossD : 0;
-  const tiltText = Math.abs(tilt) < 0.2 ? '方向中性' : tilt > 0 ? 'Δ 偏多' : 'Δ 偏空';
-  const maxD = Math.max(Math.abs(callD), Math.abs(putD), 1);
-
-  const atmRow = chain.find((r) => r.strike === atm.strike)
-    || (chain.length && isNum(spot)
-      ? chain.reduce((a, b) => (Math.abs(b.strike - spot) < Math.abs(a.strike - spot) ? b : a))
-      : null);
-  const atmTs = [];
-  if (atmRow) {
-    for (const side of ['call', 'put']) {
-      const r = atmRow[side];
-      if (r && isNum(r.theta_usd) && isNum(r.mark) && r.mark > 0) {
-        atmTs.push({ theta: r.theta_usd, pct: Math.abs(r.theta_usd) / r.mark, dUsd: deltaUsd(r) });
-      }
-    }
-  }
-  const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
-  const atmTheta = avg(atmTs.map((x) => x.theta));
-  const atmThetaPct = avg(atmTs.map((x) => x.pct));
-  const beMove = avg(atmTs.filter((x) => isNum(x.dUsd) && x.dUsd !== 0)
-    .map((x) => Math.abs(x.theta) / Math.abs(x.dUsd)));
-  const thetaPicks = [];
-  for (const row of chain) {
-    if (!isNum(spot) || Math.abs(row.strike / spot - 1) > 0.08) continue;
-    for (const side of ['call', 'put']) {
-      const r = row[side];
-      if (!r || !isNum(r.theta_usd) || !isNum(r.mark) || r.mark <= 0 || !isNum(r.delta)) continue;
-      if (Math.abs(r.delta) < 0.15 || Math.abs(r.delta) > 0.85) continue;
-      thetaPicks.push({ strike: row.strike, cp: r.cp, theta: r.theta_usd, pct: Math.abs(r.theta_usd) / r.mark });
-    }
-  }
-  thetaPicks.sort((a, b) => Math.abs(b.theta) - Math.abs(a.theta));
-  const topT = thetaPicks.slice(0, 3);
-  const maxT = topT.length ? Math.abs(topT[0].theta) : 1;
-  const atmDeltaC = atmRow && atmRow.call && isNum(atmRow.call.delta) ? atmRow.call.delta : null;
-  const atmDeltaP = atmRow && atmRow.put && isNum(atmRow.put.delta) ? atmRow.put.delta : null;
-  const combo = (S.review && S.review.combo && S.review.combo[S.underlying]) || null;
-  const posTheta = combo && isNum(combo.theta) ? combo.theta : null;
-
-  const deltaConc = tiltText;
-  const thetaConc = dteDays == null ? '时间未知' : dteDays <= 3 ? 'θ 悬崖' : dteDays <= 7 ? '时间偏紧' : '时间充裕';
-  const ivConc = isNum(rv.vrp) ? (rv.vrp <= -3 ? '买 IV' : rv.vrp >= 5 ? '卖 IV' : 'IV 中性') : 'IV 未知';
-
-  // ---- 交易前环境检查（规则生成，非建议）----
-  const favored = [];
-  const chk = [];
-  if (chain.length) {
-    if (Math.abs(tilt) < 0.2) {
-      favored.push('区间', '双侧');
-      chk.push({ ic: 'mid', name: '方向', txt: `中性：净 Δ ${fmtSigned(netD)} $/1%（上行 ${fmtNum(callD, 0)} / 下行 ${fmtNum(putD, 0)}）` });
-    } else {
-      favored.push(tilt > 0 ? '做多方向' : '做空方向', '波段');
-      chk.push({ ic: tilt > 0 ? 'ok' : 'ok', name: '方向', txt: `${tilt > 0 ? '偏多' : '偏空'}：净 Δ ${fmtSigned(netD)} $/1%，上行 ${fmtNum(callD, 0)} / 下行 ${fmtNum(putD, 0)}` });
-    }
-  }
-  if (atmThetaPct != null) {
-    const heavy = atmThetaPct > 0.6;
-    const st = heavy ? 'bad' : atmThetaPct > 0.25 ? 'mid' : 'ok';
-    if (heavy) favored.push('日内', '卖 Theta', '忌重仓过夜');
-    else if (atmThetaPct <= 0.25) favored.push('买方持有');
-    chk.push({
-      ic: st, name: '时间',
-      txt: `ATM 损耗 ${(atmThetaPct * 100).toFixed(1)}%/天${beMove != null ? ` · 打平需现货 ±${beMove.toFixed(2)}%/天` : ''}${dteDays != null && dteDays <= 3 ? ' · θ 悬崖' : ''}`,
-      fav: heavy ? '利：日内 / 卖 Theta；忌买方过夜'
-        : atmThetaPct <= 0.25 ? '利：买方持有（时间成本轻）' : '中性：时间成本可接受',
-    });
-  }
-  if (isNum(rv.vrp)) {
-    if (rv.vrp <= -3) {
-      favored.push('买 IV', '做多波动率');
-      chk.push({ ic: 'ok', name: '隐波', txt: `IV 偏便宜：IV−RV30 ${fmtSigned(rv.vrp)}pt（IV ${fmtIv(atm.iv)} vs RV30 ${fmtIv(rv.rv30)}）${isNum(atm.hist_pct) && atm.hist_pct <= 0.2 ? ' · 24h 低位' : ''}`, fav: '利：买 IV / 做多波动率' });
-    } else if (rv.vrp >= 5) {
-      favored.push('卖 IV', '收溢价');
-      chk.push({ ic: 'ok', name: '隐波', txt: `IV 偏贵：IV−RV30 +${rv.vrp}pt（IV ${fmtIv(atm.iv)} vs RV30 ${fmtIv(rv.rv30)}）${isNum(atm.hist_pct) && atm.hist_pct >= 0.8 ? ' · 24h 高位' : ''}`, fav: '利：卖 IV / 高抛收溢价' });
-    } else {
-      chk.push({ ic: 'mid', name: '隐波', txt: `IV 与 RV30 接近：${fmtSigned(rv.vrp)}pt（IV ${fmtIv(atm.iv)}）` });
-    }
-  }
-  const seen = new Set();
-  const favoredTxt = favored.filter((x) => (seen.has(x) ? false : (seen.add(x), true))).join(' · ');
+  // ---- 三要素：方向 / 时间 / 隐波（计算提取为 threeFactorCalc，浮窗复用） ----
+  const tf = threeFactorCalc(d, iv);
+  const { chain, dteDays, dteText, cliff, netD, callD, putD, grossD, tilt, tiltText, maxD,
+    atmTheta, atmThetaPct, beMove, thetaConc, deltaConc, ivConc, atmDeltaC, atmDeltaP,
+    topT, maxT, favored, chk, favoredTxt, posTheta } = tf;
   const chkHtml = (chk.length ? `
     <div class="sec" style="margin-top:0"><b>今日环境检查${q('规则按方向/时间/隐波三要素生成，给出当前环境更匹配的打法，不构成交易建议。')}</b><span>规则生成 · 非建议</span></div>
     <div class="chk">
@@ -1883,7 +1897,8 @@ function renderInsight() {
     </div>` : ''}
 
     ${chkHtml}
-    <div class="sec"><b>三要素</b><span>Delta · Theta · IV</span></div>
+    <div class="sec"><b>三要素</b><span>Delta · Theta · IV</span>
+      <button type="button" class="tfOpen" id="tfOpen" title="在页面上浮动显示三要素评估（可拖动）">⇱ 浮窗</button></div>
 
     <div class="pil delta">
       <div class="pilH"><b>① 方向 · Delta</b><span>$/1% 敞口</span></div>
@@ -1984,6 +1999,8 @@ function renderInsight() {
     });
   });
   startUsClock();
+  const tfBtn = root.querySelector('#tfOpen');
+  if (tfBtn) tfBtn.addEventListener('click', () => toggleTfWin());
 }
 
 // IV 引擎数据（按到期取，缓存 12s）
@@ -2918,7 +2935,157 @@ function setExpiryContext(exp, dateStr) {
   populateReportSelect();
 }
 
-  // ---------------------------------------------------------------- 页面信息条（事件流）+ 常驻信息板（链表标题行右侧空白）
+  // ---------------------------------------------------------------- 三要素评估浮窗（可拖动）
+  // 立体版：三根竖向柱（方向/时间/隐波）实时读数 + 三张结论卡 + 打法建议。
+  // 数据与洞察页共用 threeFactorCalc，口径一致。
+  let tfWin = null, tfStyleDone = false;
+  function tfStyle() {
+    if (tfStyleDone) return;
+    tfStyleDone = true;
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+#bn-tfwin{position:fixed;z-index:1400;width:332px;background:#12161c;border:1px solid #2f3742;border-radius:12px;
+  box-shadow:0 16px 40px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.03) inset;color:#eaecef;
+  font-size:12.5px;user-select:none;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#bn-tfwin.light{background:#fff;border-color:#dfe4ea;color:#111418;box-shadow:0 16px 40px rgba(16,24,40,.22),0 0 0 1px rgba(0,0,0,.02) inset}
+#bn-tfwin .tfh{display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:grab;
+  background:linear-gradient(180deg,#1a2028,#151a21);border-bottom:1px solid #2b323c}
+#bn-tfwin.light .tfh{background:linear-gradient(180deg,#f7f9fc,#eef2f7);border-bottom-color:#e2e7ee}
+#bn-tfwin .tfh:active{cursor:grabbing}
+#bn-tfwin .tfh b{font-size:13px}
+#bn-tfwin .tfh .und{font-size:10.5px;color:#8b95a3;margin-left:auto;font-variant-numeric:tabular-nums}
+#bn-tfwin .tfh .tfx{width:20px;height:20px;border-radius:5px;border:1px solid #39414d;background:transparent;color:#9aa4b2;
+  font-size:13px;line-height:17px;text-align:center;padding:0;margin-left:6px}
+#bn-tfwin .tfh .tfx:hover{color:#f6465d;border-color:#f6465d}
+#bn-tfwin .tfb{padding:12px;max-height:calc(100vh - 120px);overflow-y:auto}
+#bn-tfwin .tfb::-webkit-scrollbar{width:5px}
+#bn-tfwin .tfb::-webkit-scrollbar-thumb{background:rgba(148,158,172,.35);border-radius:3px}
+#bn-tfwin .tfgrid{display:flex;gap:8px;margin-bottom:11px}
+#bn-tfwin .tfpil{flex:1;background:linear-gradient(160deg,#1b222b,#161b22);border:1px solid #2b323c;border-radius:9px;padding:9px 8px 8px;
+  display:flex;flex-direction:column;align-items:center;gap:7px;position:relative;overflow:hidden}
+#bn-tfwin.light .tfpil{background:linear-gradient(160deg,#f8fafd,#f1f5fa);border-color:#e4e9ef}
+#bn-tfwin .tfpil .lab{font-size:10px;color:#8b95a3;letter-spacing:.08em}
+#bn-tfwin .tfpil .col{width:26px;height:74px;border-radius:5px;background:rgba(255,255,255,.06);position:relative;overflow:hidden;display:flex;align-items:flex-end}
+#bn-tfwin.light .tfpil .col{background:rgba(0,0,0,.07)}
+#bn-tfwin .tfpil .col i{display:block;width:100%;border-radius:4px 4px 0 0;transition:height .5s ease}
+#bn-tfwin .tfpil.d .col i{background:linear-gradient(0deg,#2f6fe4,#5b95ff)}
+#bn-tfwin .tfpil.t .col i{background:linear-gradient(0deg,#c9302c,#f6465d)}
+#bn-tfwin .tfpil.v .col i{background:linear-gradient(0deg,#b58700,#fcd535)}
+#bn-tfwin .tfpil .val{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+#bn-tfwin .tfpil .sub{font-size:9.5px;color:#8b95a3}
+#bn-tfwin .tfpil .badge{position:absolute;top:5px;right:6px;font-size:9px;padding:1px 5px;border-radius:4px}
+#bn-tfwin .tfpil .badge.ok{background:rgba(14,203,129,.16);color:#0ecb81}
+#bn-tfwin .tfpil .badge.mid{background:rgba(240,185,11,.16);color:#f0b90b}
+#bn-tfwin .tfpil .badge.bad{background:rgba(246,70,93,.16);color:#f6465d}
+#bn-tfwin .tfRow{display:flex;justify-content:space-between;align-items:baseline;padding:4px 0;border-bottom:1px dashed rgba(255,255,255,.07)}
+#bn-tfwin.light .tfRow{border-bottom-color:rgba(0,0,0,.07)}
+#bn-tfwin .tfRow:last-child{border-bottom:none}
+#bn-tfwin .tfRow span{color:#8b95a3;font-size:11px}
+#bn-tfwin .tfRow b{font-variant-numeric:tabular-nums;font-size:12.5px}
+#bn-tfwin .tfConc{margin-top:10px;padding:8px 10px;border-radius:8px;background:rgba(252,213,53,.09);border:1px solid rgba(252,213,53,.28);
+  font-size:12px;line-height:1.5}
+#bn-tfwin.light .tfConc{background:rgba(192,138,0,.08);border-color:rgba(176,130,0,.3)}
+#bn-tfwin .tfConc .ck{font-size:10px;color:#8b95a3;display:block;margin-bottom:3px}
+#bn-tfwin .tfConc b{color:#fcd535}
+#bn-tfwin.light .tfConc b{color:#8a6400}
+#bn-tfwin .tfNote{font-size:10px;color:#6f7987;margin-top:7px;text-align:center}
+`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }
+
+  function ensureTfWin() {
+    if (tfWin && tfWin.isConnected) return tfWin;
+    tfStyle();
+    const w = document.createElement('div');
+    w.id = 'bn-tfwin';
+    w.innerHTML = `<div class="tfh"><b>三要素评估</b><span class="und"></span><button class="tfx" type="button" title="关闭">×</button></div>
+      <div class="tfb"></div>`;
+    document.body.appendChild(w);
+    // 位置：默认右上（侧栏左侧），记忆拖动位置
+    chrome.storage.local.get({ tfPos: null }, (v) => {
+      const p = v && v.tfPos;
+      const ww = 332, wh = 300;
+      w.style.left = (p && isNum(p.x) ? clamp(p.x, 4, innerWidth - ww - 4) : Math.max(12, innerWidth - (S.collapsed ? 0 : S.width + 12) - ww - 16)) + 'px';
+      w.style.top = (p && isNum(p.y) ? clamp(p.y, 4, innerHeight - wh - 4) : 96) + 'px';
+    });
+    // 拖动
+    let drag = null;
+    w.querySelector('.tfh').addEventListener('mousedown', (e) => {
+      if (e.target.classList.contains('tfx')) return;
+      const r = w.getBoundingClientRect();
+      drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', (e) => {
+      if (!drag) return;
+      const x = clamp(e.clientX - drag.dx, 4, innerWidth - w.offsetWidth - 4);
+      const y = clamp(e.clientY - drag.dy, 4, innerHeight - w.offsetHeight - 4);
+      w.style.left = x + 'px'; w.style.top = y + 'px';
+    });
+    document.addEventListener('mouseup', () => {
+      if (!drag) return;
+      drag = null;
+      try { chrome.storage.local.set({ tfPos: { x: parseInt(w.style.left, 10), y: parseInt(w.style.top, 10) } }); } catch (e) { /* 忽略 */ }
+    });
+    w.querySelector('.tfx').addEventListener('click', () => { w.style.display = 'none'; });
+    w.style.display = 'none';
+    tfWin = w;
+    return w;
+  }
+
+  // 侧栏「报告」页签下的入口按钮 / 也支持快捷键；这里由洞察页三要素区按钮触发
+  function toggleTfWin(force) {
+    const w = ensureTfWin();
+    const show = force != null ? force : w.style.display === 'none';
+    w.style.display = show ? 'block' : 'none';
+    if (show) renderTfWin();
+  }
+
+  function renderTfWin() {
+    const w = tfWin;
+    if (!w || !w.isConnected || w.style.display === 'none') return;
+    const d = currentData();
+    const iv = S.iv && !S.iv.error ? S.iv : null;
+    if (!d && !iv) return;
+    const tf = threeFactorCalc(d, iv);
+    const rv = tf.rv || {};
+    const atm = tf.atm || {};
+    w.classList.toggle('light', S.theme === 'light');
+    w.querySelector('.und').textContent = (S.underlying || '') + ' · ' + (S.expiry ? expToDate(S.expiry).slice(5) : '');
+    // 三根柱：方向（|tilt| 幅度）、时间（损耗占比，越大越差）、隐波（|vrp| 偏离）
+    const dPct = clamp(Math.abs(tf.tilt) * 100, 3, 100);
+    const tPct = isNum(tf.atmThetaPct) ? clamp(tf.atmThetaPct * 100, 3, 100) : 3;
+    const ivBase = isNum(rv.vrp) ? clamp(Math.abs(rv.vrp) * 8, 3, 100) : 3;
+    const dBadge = Math.abs(tf.tilt) < 0.2 ? ['mid', '中性'] : (tf.tilt > 0 ? ['ok', '偏多'] : ['ok', '偏空']);
+    const tBadge = !isNum(tf.atmThetaPct) ? ['mid', '—']
+      : tf.atmThetaPct > 0.6 ? ['bad', '损耗重'] : tf.atmThetaPct > 0.25 ? ['mid', '中等'] : ['ok', '轻'];
+    const ivBadge = !isNum(rv.vrp) ? ['mid', '—']
+      : rv.vrp <= -3 ? ['ok', '便宜'] : rv.vrp >= 5 ? ['ok', '偏贵'] : ['mid', '中性'];
+    w.querySelector('.tfb').innerHTML = `
+      <div class="tfgrid">
+        <div class="tfpil d"><span class="badge ${dBadge[0]}">${dBadge[1]}</span>
+          <span class="lab">Δ 方向</span>
+          <div class="col"><i style="height:${dPct}%"></i></div>
+          <span class="val" style="color:${tf.netD >= 0 ? '#0ecb81' : '#f6465d'}">${tf.netD >= 0 ? '+' : '-'}${fmtNum(Math.abs(tf.netD), 0)}</span>
+          <span class="sub">$/1% 净Δ</span></div>
+        <div class="tfpil t"><span class="badge ${tBadge[0]}">${tBadge[1]}</span>
+          <span class="lab">Θ 时间</span>
+          <div class="col"><i style="height:${tPct}%"></i></div>
+          <span class="val" style="color:#f6465d">${isNum(tf.atmThetaPct) ? (tf.atmThetaPct * 100).toFixed(1) + '%' : '—'}</span>
+          <span class="sub">ATM 损耗/天</span></div>
+        <div class="tfpil v"><span class="badge ${ivBadge[0]}">${ivBadge[1]}</span>
+          <span class="lab">IV 隐波</span>
+          <div class="col"><i style="height:${ivBase}%"></i></div>
+          <span class="val" style="color:#fcd535">${isNum(rv.vrp) ? fmtSigned(rv.vrp) + 'pt' : '—'}</span>
+          <span class="sub">IV−RV30</span></div>
+      </div>
+      <div class="tfRow"><span>DTE / 阶段</span><b>${esc(tf.dteText)} · ${esc(tf.cliff)}</b></div>
+      <div class="tfRow"><span>ATM Δ（C/P）</span><b>${tf.atmDeltaC != null ? tf.atmDeltaC.toFixed(2) : '—'} / ${tf.atmDeltaP != null ? tf.atmDeltaP.toFixed(2) : '—'}</b></div>
+      <div class="tfRow"><span>打平需现货</span><b>${tf.beMove != null ? '±' + tf.beMove.toFixed(2) + '%/天' : '—'}</b></div>
+      <div class="tfRow"><span>ATM IV / 24h 分位</span><b>${fmtIv(atm.iv)}${isNum(atm.hist_pct) ? ' · ' + Math.round(atm.hist_pct * 100) + '%' : ''}</b></div>
+      <div class="tfConc"><span class="ck">当前环境较匹配（规则生成·非建议）</span><b>${esc(tf.favoredTxt || '—')}</b></div>
+      <div class="tfNote">拖动标题栏可移动 · 数据同洞察页口径</div>`;
+  }
   let pgStyleDone = false;
   function pgStyle() {
     if (pgStyleDone) return;
@@ -2955,6 +3122,13 @@ function setExpiryContext(exp, dateStr) {
 .bn-pg-info.sn .bn-pg-us .clk{font-size:15px}
 .bn-pg-info.sn .bn-pg-us{padding:3px 10px;gap:5px}
 .bn-pg-info.sn .bn-pg-us .to{display:none}
+.bn-pg-info .chip.evnext{background:rgba(240,185,11,.1);border:1px solid rgba(240,185,11,.3);padding:2px 8px}
+.bn-pg-info .chip.evnext .k{color:#f0b90b;font-weight:600}
+.bn-pg-info .chip.evnext .cd{color:#fcd535;font-weight:600;font-variant-numeric:tabular-nums;font-size:12px}
+.bn-pg-info .chip.evnext .cd.hot{color:#f6465d}
+.bn-pg-info.light .chip.evnext{background:rgba(192,138,0,.1);border-color:rgba(176,130,0,.35)}
+.bn-pg-info.light .chip.evnext .k{color:#8a6400}
+.bn-pg-info.light .chip.evnext .cd{color:#8a6400}
 .bn-pg-evbar .sep{width:1px;height:15px;background:rgba(246,70,93,.3);flex:none}
 .bn-pg-tip{position:fixed;display:none;z-index:1200;background:#1e2026;border:1px solid #3a4149;border-radius:8px;padding:10px 13px;font-size:12.5px;color:#eaecef;box-shadow:0 8px 24px rgba(0,0,0,.5);pointer-events:none;max-width:340px;line-height:1.5}
 .bn-pg-tip .tk{font-weight:700;font-size:13.5px;color:#fcd535}
@@ -2966,6 +3140,7 @@ function setExpiryContext(exp, dateStr) {
 .bn-pg-evbar.light .bn-pg-ev .cd{color:#b45309}
 .bn-pg-evbar.light .bn-pg-ev.exp .k,.bn-pg-evbar.light .bn-pg-ev.exp .t,.bn-pg-evbar.light .bn-pg-ev.exp .cd{color:#0a66c2}
 .bn-pg-info{position:absolute;right:14px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:1px;z-index:60;font-size:12px;user-select:none}
+header > .bn-pg-info{padding-left:12px;border-left:1px solid rgba(148,158,172,.28)}
 .bn-pg-info .chip{display:flex;align-items:baseline;gap:4px;padding:3px 7px;border-radius:4px;white-space:nowrap}
 .bn-pg-info .chip:hover{background:rgba(252,213,53,.08)}
 .bn-pg-info .chip .k{color:#848e9c;font-size:11px}
@@ -3141,41 +3316,45 @@ function setExpiryContext(exp, dateStr) {
   // 找不到筛选行时退回链表标题行方案，但右移 300px 避开「到期时间/看跌期权」原生文字。
   function ensureInfoBoard(sec) {
     pgStyle();
-    // 锚点：几何定位——拿筛选复选框标签（「最近当前价」等）的坐标带，板子挂 body 绝对定位。
-    // 不再爬父级行容器：不同屏幕/缩放下爬行会命中不同祖先（用户 Mac 屏上板子叠错行=「串行」）
-    const labels = [...document.querySelectorAll('*')].filter((e) => /当前价|价格区间/.test(e.textContent || '')
-      && e.textContent.trim().length <= 10
-      && e.getBoundingClientRect().width > 0
-      && e.getBoundingClientRect().width < 260);
-    let zoneLeft = 0, bandY = -1, bandH = 30;
-    for (const l of labels) {
-      const r = l.getBoundingClientRect();
-      if (r.top < 0 || r.top > 500) continue; // 只认页面顶部筛选带
-      zoneLeft = Math.max(zoneLeft, r.right + scrollX);
-      if (bandY < 0) { bandY = r.top + scrollY; bandH = r.height; }
+    // 锚点：顶部导航 header 里「更多」菜单之后的空白区（用户指定位置）。
+    // header 是 flex 行，板子作为其子元素插进「更多」之后即可自然跟随布局，
+    // 无需绝对定位与屏幕尺寸推算。
+    const header = document.querySelector('header.header') || document.querySelector('#__APP header') || document.querySelector('header');
+    const more = header && [...header.querySelectorAll('div,a')].find((e) => (e.textContent || '').trim() === '更多');
+    if (!header || !more) {
+      const old = document.getElementById('bn-pg-board');
+      if (old) old.remove();
+      return;
     }
+    // 插在「更多」所在菜单块的后面（找不到块就用「更多」自身）
+    let anchorEl = more;
+    for (let i = 0; i < 3 && anchorEl.parentElement && anchorEl.parentElement !== header; i++) anchorEl = anchorEl.parentElement;
+    if (anchorEl.parentElement !== header) anchorEl = more;
     let board = document.getElementById('bn-pg-board');
-    if (!zoneLeft) { if (board) board.remove(); return; }
     if (!board) {
       board = document.createElement('div');
       board.className = 'bn-pg-info';
       board.id = 'bn-pg-board';
-      document.body.appendChild(board);
     }
-    // 清掉别的 .bn-pg-info（历史残留双显示 + 时钟 id 冲突）
+    if (board.previousElementSibling !== anchorEl || board.parentElement !== header) {
+      anchorEl.insertAdjacentElement('afterend', board);
+    }
     document.querySelectorAll('.bn-pg-info').forEach((old) => { if (old !== board) old.remove(); });
-    // 定位：y 对齐筛选带中心（页面坐标，滚动时随扫描重算）；x 右缘按该高度的
-    // 实际净空（下单面板等浮层双信号：文本探测 + 像素探测取大者）+ ⚙/侧栏留白
-    const ins = Math.max(pgPanelW(), pgClearRightInset(bandY - scrollY + bandH / 2) - (S.collapsed ? 0 : S.width + 12), 0) + (S.collapsed ? 0 : S.width + 12) + 165;
-    board.style.top = (bandY + bandH / 2) + 'px';
-    board.style.right = ins + 'px';
-    board.style.transform = 'translateY(-50%)';
-    board.style.zIndex = '1300';
-    board.classList.toggle('light', S.theme === 'light');
-    try { document.getElementById('bn-agent-host').dataset.pgIns = String(ins); } catch (e) { /* 忽略 */ }
-    // 响应式：可用宽 = 视口 − 右侧合计 − 复选框区；量测放不下再按优先级逐个收起 chip
-    const avail = Math.max(280, innerWidth - ins - (zoneLeft + 24));
+    // header 内定位：静态流内、垂直居中，右侧让出登录/注册区
+    board.style.position = 'static';
+    board.style.marginLeft = '10px';
+    board.style.transform = 'none';
+    board.style.zIndex = 'auto';
+    board.style.alignSelf = 'center';
+    const headerLight = /light-them/.test(header.className || '');
+    board.classList.toggle('light', headerLight);
+    // 可用宽：header 内「更多」右缘到登录区左缘之间的空间
+    const login = [...header.querySelectorAll('div,a,button')].find((e) => (e.textContent || '').trim() === '登录');
+    const moreR = anchorEl.getBoundingClientRect().right;
+    const loginL = login ? login.getBoundingClientRect().left : innerWidth - (S.collapsed ? 90 : S.width + 90);
+    const avail = Math.max(240, Math.floor(loginL - moreR - 24));
     board.style.maxWidth = avail + 'px';
+    try { document.getElementById('bn-agent-host').dataset.pgIns = String(avail); } catch (e) { /* 忽略 */ }
     const iv = S.iv && !S.iv.error ? S.iv : null;
     const fng = (iv && iv.fng) || {};
     const mac = (iv && iv.macro) || {};
@@ -3205,6 +3384,18 @@ function setExpiryContext(exp, dateStr) {
     if (idx.VIX) html += chip('VIX', `<span class="v">${fmtNum(idx.VIX.price, 2)}</span>${pgChg(idx.VIX.chg)}`, 2);
     if (cnIdx['上证指数']) html += chip('上证', `<span class="v">${fmtNum(cnIdx['上证指数'].price, 2)}</span>${pgChg(cnIdx['上证指数'].chg)}`, 3);
     if (isNum(cn.usdcny)) html += chip('USDCNY', `<span class="v">${cn.usdcny.toFixed(4)}</span>`, 4);
+    // 临近事件倒计时（时间流里最近的一条；>1天显示天+时，<1天转红）
+    const evsNow = (currentData() && currentData().events) || [];
+    const evNext = evsNow.filter((e) => e && e.seconds != null && e.seconds > 0)
+      .sort((a, b) => a.seconds - b.seconds)[0];
+    if (evNext) {
+      const sec = evNext.seconds;
+      const days = Math.floor(sec / 86400);
+      const hrs = Math.floor((sec % 86400) / 3600);
+      const min = Math.floor((sec % 3600) / 60);
+      const cd = days >= 1 ? `${days}天${hrs}时` : hrs >= 1 ? `${hrs}时${min}分` : `${min}分`;
+      html += `<span class="chip evnext" data-p="0" data-evsec="${sec}"><span class="k">${esc(evNext.name || '事件')}</span><span class="cd${sec < 86400 ? ' hot' : ''}">剩 ${cd}</span></span>`;
+    }
     // 完整宏观浮层（静态网格，悬停展开）
     const usGrid = ['SPX', 'NDX', 'VIX', 'DXY'].map((n) => idx[n]
       ? it(n, fmtNum(idx[n].price, 2), `<span class="s ${isNum(idx[n].chg) && idx[n].chg < 0 ? 'dn' : 'up'}">${isNum(idx[n].chg) ? (idx[n].chg >= 0 ? '+' : '') + idx[n].chg.toFixed(2) + '%' : ''}</span>`)
@@ -3220,7 +3411,7 @@ function setExpiryContext(exp, dateStr) {
       + (isNum(st.total) ? it('稳定币总量', fmtBig(st.total), isNum(st.chg1d) ? `<span class="s ${st.chg1d >= 0 ? 'up' : 'dn'}">${st.chg1d >= 0 ? '+' : '-'}${fmtBig(Math.abs(st.chg1d))}/24h</span>` : '') : '')
       + (isNum(corr.value) ? it('BTC↔SPX ' + (mac.days || 30) + 'D', corr.value.toFixed(2)) : '')
       + ((mac.corr || [])[1] && isNum(mac.corr[1].value) ? it(esc(mac.corr[1].label || '相关'), mac.corr[1].value.toFixed(2)) : '');
-    html += `<span class="more">更多 ▾<span class="bn-pg-pop">
+    html += `<span class="more">宏观 ▾<span class="bn-pg-pop">
       <div class="g"><div class="gt">美股</div><div class="grid">${usGrid}</div></div>
       <div class="g"><div class="gt">中国 · akshare</div><div class="grid">${cnGrid}</div></div>
       <div class="g"><div class="gt">加密情绪</div><div class="grid">${snGrid}</div></div>
@@ -3245,12 +3436,27 @@ function setExpiryContext(exp, dateStr) {
     }
   }
 
-  // 常驻板美股时钟：1s 一次只更新文本；React 重建元素后 id 不变，自动恢复
+  // 常驻板美股时钟 + 临近事件倒计时：1s 一次只更新文本；React 重建元素后 id 不变，自动恢复
   setInterval(() => {
     const c = document.getElementById('bn-pg-usclk');
-    if (!c) return;
-    const us = usMarketStatus();
-    if (us) c.textContent = us.clock;
+    if (c) {
+      const us = usMarketStatus();
+      if (us) c.textContent = us.clock;
+    }
+    const ev = document.querySelector('#bn-pg-board .chip.evnext');
+    if (ev) {
+      const cdEl = ev.querySelector('.cd');
+      let sec = Number(ev.dataset.evsec) || 0;
+      if (sec > 0 && cdEl) {
+        sec -= 1;
+        ev.dataset.evsec = String(sec);
+        const days = Math.floor(sec / 86400);
+        const hrs = Math.floor((sec % 86400) / 3600);
+        const min = Math.floor((sec % 3600) / 60);
+        cdEl.textContent = '剩 ' + (days >= 1 ? `${days}天${hrs}时` : hrs >= 1 ? `${hrs}时${min}分` : `${min}分`);
+        cdEl.classList.toggle('hot', sec < 86400);
+      }
+    }
   }, 1000);
 
 function scan() {
@@ -3305,6 +3511,7 @@ function scan() {
   el.upd.textContent = d && d.updated ? '更新 ' + String(d.updated).slice(11, 19) : '';
   ensurePageBar(d);
   if (curSec) ensureInfoBoard(curSec);
+  try { if (tfWin && tfWin.style.display !== 'none') renderTfWin(); } catch (e) { /* 忽略 */ }
   applyDock();
 }
 
